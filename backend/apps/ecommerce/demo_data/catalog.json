@@ -1,0 +1,271 @@
+{
+  "source": "https://dummyjson.com/docs/products",
+  "categories": [
+    {
+      "slug": "pantry",
+      "name": "Pantry essentials"
+    },
+    {
+      "slug": "produce",
+      "name": "Fresh produce"
+    },
+    {
+      "slug": "dairy",
+      "name": "Dairy & eggs"
+    },
+    {
+      "slug": "drinks",
+      "name": "Drinks & coffee"
+    },
+    {
+      "slug": "kitchen",
+      "name": "Kitchen & dining"
+    },
+    {
+      "slug": "home",
+      "name": "Home & living"
+    }
+  ],
+  "products": [
+    {
+      "sku": "RICE-5",
+      "name": "Basmati Rice 5kg",
+      "category": "pantry",
+      "price": "18.50",
+      "stock": 40,
+      "featured": true,
+      "description": "A generous pantry staple for family meals, fragrant pilafs, and everyday cooking.",
+      "image": "rice-5.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/rice/1.webp",
+      "source_product_id": 38
+    },
+    {
+      "sku": "OIL-1",
+      "name": "Cold Pressed Oil",
+      "category": "pantry",
+      "price": "9.90",
+      "stock": 32,
+      "featured": true,
+      "description": "A kitchen staple for dressings, roasting, and weeknight cooking. One bottle.",
+      "image": "oil-1.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/cooking-oil/1.webp",
+      "source_product_id": 20
+    },
+    {
+      "sku": "WTR-12",
+      "name": "Mineral Water 12pk",
+      "category": "drinks",
+      "price": "4.25",
+      "stock": 48,
+      "featured": false,
+      "description": "Keep the pantry ready with a convenient case of drinking water.",
+      "image": "wtr-12.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/water/1.webp",
+      "source_product_id": 42
+    },
+    {
+      "sku": "DEMO-APPLE",
+      "name": "Crisp Red Apples",
+      "category": "produce",
+      "price": "3.80",
+      "stock": 60,
+      "featured": true,
+      "description": "Crisp apples for lunchboxes, breakfast bowls, and a quick afternoon snack.",
+      "image": "demo-apple.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/apple/1.webp",
+      "source_product_id": 16
+    },
+    {
+      "sku": "DEMO-KIWI",
+      "name": "Fresh Kiwi Selection",
+      "category": "produce",
+      "price": "5.40",
+      "stock": 3,
+      "featured": false,
+      "description": "A bright, tangy addition to fruit salads and breakfast. Small seasonal batch.",
+      "image": "demo-kiwi.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/kiwi/1.webp",
+      "source_product_id": 30
+    },
+    {
+      "sku": "DEMO-BERRY",
+      "name": "Fresh Strawberries",
+      "category": "produce",
+      "price": "6.50",
+      "stock": 0,
+      "featured": true,
+      "description": "Sweet berries for desserts and snacking. Currently sold out in this demo.",
+      "image": "demo-berry.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/strawberry/1.webp",
+      "source_product_id": 40
+    },
+    {
+      "sku": "DEMO-EGGS",
+      "name": "Farm Eggs \u2014 Box of 12",
+      "category": "dairy",
+      "price": "4.90",
+      "stock": 24,
+      "featured": true,
+      "description": "A dozen eggs for baking, breakfast, and everyday recipes.",
+      "image": "demo-eggs.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/eggs/1.webp",
+      "source_product_id": 23
+    },
+    {
+      "sku": "DEMO-MILK",
+      "name": "Fresh Milk 1L",
+      "category": "dairy",
+      "price": "2.40",
+      "stock": 20,
+      "featured": false,
+      "description": "A fridge essential for cereal, coffee, and cooking.",
+      "image": "demo-milk.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/milk/1.webp",
+      "source_product_id": 32
+    },
+    {
+      "sku": "DEMO-ICE",
+      "name": "Ice Cream Tub",
+      "category": "dairy",
+      "price": "7.25",
+      "stock": 16,
+      "featured": false,
+      "description": "A freezer favorite for a simple dessert or weekend treat.",
+      "image": "demo-ice.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/ice-cream/1.webp",
+      "source_product_id": 28
+    },
+    {
+      "sku": "DEMO-HONEY",
+      "name": "Golden Honey Jar",
+      "category": "pantry",
+      "price": "8.75",
+      "stock": 18,
+      "featured": true,
+      "description": "Drizzle over toast, stir into tea, or add a little sweetness to your recipes.",
+      "image": "demo-honey.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/honey-jar/1.webp",
+      "source_product_id": 27
+    },
+    {
+      "sku": "DEMO-JUICE",
+      "name": "Fruit Juice 1L",
+      "category": "drinks",
+      "price": "3.20",
+      "stock": 36,
+      "featured": true,
+      "description": "A refreshing drink to serve chilled with breakfast or lunch.",
+      "image": "demo-juice.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/juice/1.webp",
+      "source_product_id": 29
+    },
+    {
+      "sku": "DEMO-COFFEE",
+      "name": "Instant Coffee Jar",
+      "category": "drinks",
+      "price": "11.95",
+      "stock": 2,
+      "featured": false,
+      "description": "A convenient coffee break, from the first morning cup to an afternoon pick-me-up.",
+      "image": "demo-coffee.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/nescafe-coffee/1.webp",
+      "source_product_id": 34
+    },
+    {
+      "sku": "DEMO-BOARD",
+      "name": "Everyday Chopping Board",
+      "category": "kitchen",
+      "price": "14.50",
+      "stock": 15,
+      "featured": true,
+      "description": "A practical prep surface for vegetables, fruit, and everyday cooking.",
+      "image": "demo-board.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/kitchen-accessories/chopping-board/1.webp",
+      "source_product_id": 53
+    },
+    {
+      "sku": "DEMO-SPATULA",
+      "name": "Bamboo Cooking Spatula",
+      "category": "kitchen",
+      "price": "5.50",
+      "stock": 22,
+      "featured": false,
+      "description": "A lightweight kitchen tool for stirring and serving your favorite meals.",
+      "image": "demo-spatula.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/kitchen-accessories/bamboo-spatula/1.webp",
+      "source_product_id": 48
+    },
+    {
+      "sku": "DEMO-LUNCH",
+      "name": "Lunch Box for Work & School",
+      "category": "kitchen",
+      "price": "16.00",
+      "stock": 12,
+      "featured": false,
+      "description": "Pack a little homemade goodness for your next busy day.",
+      "image": "demo-lunch.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/kitchen-accessories/lunch-box/1.webp",
+      "source_product_id": 65
+    },
+    {
+      "sku": "DEMO-WOK",
+      "name": "Carbon Steel Wok \u2014 Everyday Stir-Fry Pan",
+      "category": "kitchen",
+      "price": "39.00",
+      "stock": 8,
+      "featured": false,
+      "description": "Room for colorful vegetables and quick family meals. A longer title for responsive card testing.",
+      "image": "demo-wok.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/kitchen-accessories/carbon-steel-wok/1.webp",
+      "source_product_id": 52
+    },
+    {
+      "sku": "DEMO-POT",
+      "name": "Minimal Plant Pot",
+      "category": "home",
+      "price": "12.00",
+      "stock": 14,
+      "featured": true,
+      "description": "Give your favorite houseplant a simple new home on a shelf or windowsill.",
+      "image": "demo-pot.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/home-decoration/plant-pot/1.webp",
+      "source_product_id": 46
+    },
+    {
+      "sku": "DEMO-LAMP",
+      "name": "Warm Table Lamp",
+      "category": "home",
+      "price": "45.00",
+      "stock": 9,
+      "featured": false,
+      "description": "A finishing touch for reading corners, desks, and bedside tables.",
+      "image": "demo-lamp.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/home-decoration/table-lamp/1.webp",
+      "source_product_id": 47
+    },
+    {
+      "sku": "DEMO-FRAME",
+      "name": "Family Photo Frame",
+      "category": "home",
+      "price": "22.00",
+      "stock": 0,
+      "featured": false,
+      "description": "Make room for favorite memories. An unavailable item for sold-out layout testing.",
+      "image": "demo-frame.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/home-decoration/family-tree-photo-frame/1.webp",
+      "source_product_id": 44
+    },
+    {
+      "sku": "DEMO-TISSUE",
+      "name": "Everyday Tissue Box",
+      "category": "home",
+      "price": "1.95",
+      "stock": 50,
+      "featured": false,
+      "description": "A useful everyday essential to keep close at hand.",
+      "image": "demo-tissue.webp",
+      "source_url": "https://cdn.dummyjson.com/product-images/groceries/tissue-paper-box/1.webp",
+      "source_product_id": 41
+    }
+  ]
+}
