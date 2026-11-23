@@ -1,0 +1,294 @@
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+from django.utils.crypto import get_random_string
+
+from apps.branch.models import Branch
+from apps.ecommerce.auth import hash_secret, mint_secret
+from apps.ecommerce.models import (
+    Cart,
+    EcommerceOrder,
+    EcommerceOrderLine,
+    OrderStatusEvent,
+    StockReservation,
+)
+from apps.ecommerce.services.access import get_storefront_settings
+from apps.inventory.models import (
+    POSConfig,
+    Product,
+    ProductPackage,
+    ProductVariant,
+    StockLevel,
+    StockMovement,
+)
+from apps.inventory.services.checkout import _effective_tax_rate
+from apps.inventory.services.stock import StockService
+from shared.responses.error_codes import ErrorCode
+from shared.responses.exceptions import DomainAPIException
+
+
+def _unit_price(product: Product, variant: ProductVariant | None, package: ProductPackage | None) -> Decimal:
+    if variant is not None and variant.price:
+        base = Decimal(variant.price)
+    else:
+        base = Decimal(product.price)
+    if package is not None:
+        return (base * Decimal(package.unit_quantity or 1)).quantize(Decimal("0.01"))
+    return base
+
+
+def quote_cart(cart: Cart, *, branch: Branch) -> dict:
+    settings_row = get_storefront_settings()
+    tax_rate = _effective_tax_rate(branch) or Decimal("0")
+    config = POSConfig.objects.first()
+    currency = config.currency if config else "USD"
+    lines = []
+    subtotal = Decimal("0")
+    for item in cart.items.select_related("product", "variant", "product_package"):
+        unit = _unit_price(item.product, item.variant, item.product_package)
+        line_total = (unit * item.quantity).quantize(Decimal("0.01"))
+        subtotal += line_total
+        lines.append(
+            {
+                "product_id": str(item.product_id),
+                "name": item.product.name,
+                "sku": item.product.sku,
+                "quantity": str(item.quantity),
+                "unit_price": str(unit),
+                "line_total": str(line_total),
+            }
+        )
+    tax_total = (subtotal * tax_rate).quantize(Decimal("0.01")) if tax_rate else Decimal("0")
+    delivery = Decimal(settings_row.flat_delivery_fee)
+    grand = subtotal + tax_total + delivery
+    return {
+        "currency": currency,
+        "lines": lines,
+        "subtotal": str(subtotal),
+        "tax_total": str(tax_total),
+        "delivery_fee": str(delivery),
+        "grand_total": str(grand),
+        "tax_rate": str(tax_rate),
+    }
+
+
+def _lock_stock_levels(branch: Branch, items) -> dict:
+    specs = []
+    for item in items:
+        specs.append((item.product_id, item.variant_id, item.product_package_id, item.quantity, item))
+    levels = {}
+    query = StockLevel.objects.select_for_update().filter(
+        location_type=StockLevel.LOCATION_BRANCH, branch=branch
+    )
+    for level in query.order_by("id"):
+        key = (level.product_id, level.variant_id, level.product_package_id)
+        levels[key] = level
+    locked = {}
+    for product_id, variant_id, package_id, qty, item in specs:
+        key = (product_id, variant_id, package_id)
+        level = levels.get(key)
+        if level is None:
+            level = StockService.get_or_create_branch_stock(
+                branch=branch, product=item.product, variant=item.variant
+            )
+            level = StockLevel.objects.select_for_update().get(pk=level.pk)
+        if level.quantity < qty:
+            raise DomainAPIException(
+                error_code=ErrorCode.INSUFFICIENT_STOCK,
+                status_code=400,
+                user_message=f"Insufficient stock for {item.product.name}.",
+            )
+        locked[item.id] = level
+    return locked
+
+
+@transaction.atomic
+def place_order(
+    *,
+    cart: Cart,
+    branch: Branch,
+    payment_method: str,
+    email: str,
+    phone: str,
+    shipping: dict,
+    idempotency_key: str,
+    account=None,
+    customer=None,
+) -> tuple[EcommerceOrder, str]:
+    existing = EcommerceOrder.objects.filter(idempotency_key=idempotency_key).first()
+    if existing is not None:
+        return existing, ""
+
+    settings_row = get_storefront_settings()
+    if payment_method == EcommerceOrder.PAYMENT_COD and not settings_row.cod_enabled:
+        raise DomainAPIException(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            user_message="Cash on delivery is not available.",
+            status_code=400,
+        )
+    if payment_method == EcommerceOrder.PAYMENT_SSLCOMMERZ and not settings_row.sslcommerz_enabled:
+        raise DomainAPIException(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            user_message="Online payment is not available.",
+            status_code=400,
+        )
+    if not cart.items.exists():
+        raise DomainAPIException(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            user_message="Your cart is empty.",
+            status_code=400,
+        )
+
+    quote = quote_cart(cart, branch=branch)
+    items = list(cart.items.select_related("product", "variant", "product_package"))
+    locked = _lock_stock_levels(branch, items)
+    guest_raw = mint_secret() if account is None else ""
+    now = timezone.now()
+    timeout = settings_row.reservation_timeout_minutes or 30
+    status = (
+        EcommerceOrder.STATUS_CONFIRMED
+        if payment_method == EcommerceOrder.PAYMENT_COD
+        else EcommerceOrder.STATUS_PENDING_PAYMENT
+    )
+    order = EcommerceOrder.objects.create(
+        order_number=f"EC-{get_random_string(8).upper()}",
+        idempotency_key=idempotency_key,
+        guest_access_hash=hash_secret(guest_raw) if guest_raw else "",
+        account=account,
+        customer=customer or (account.customer if account else None),
+        branch=branch,
+        status=status,
+        payment_method=payment_method,
+        currency=quote["currency"],
+        subtotal=quote["subtotal"],
+        tax_total=quote["tax_total"],
+        delivery_fee=quote["delivery_fee"],
+        grand_total=quote["grand_total"],
+        email=email,
+        phone=phone,
+        shipping_snapshot=shipping or {},
+        expires_at=None
+        if payment_method == EcommerceOrder.PAYMENT_COD
+        else now + timedelta(minutes=timeout),
+        confirmed_at=now if payment_method == EcommerceOrder.PAYMENT_COD else None,
+        is_published=True,
+    )
+    OrderStatusEvent.objects.create(order=order, to_status=status, is_published=True)
+    tax_rate = Decimal(quote["tax_rate"])
+    for item in items:
+        unit = _unit_price(item.product, item.variant, item.product_package)
+        line_total = (unit * item.quantity).quantize(Decimal("0.01"))
+        EcommerceOrderLine.objects.create(
+            order=order,
+            product=item.product,
+            variant=item.variant,
+            product_package=item.product_package,
+            sku=item.variant.sku if item.variant else item.product.sku,
+            name=item.product.name,
+            quantity=item.quantity,
+            unit_price=unit,
+            line_total=line_total,
+            tax_amount=(line_total * tax_rate).quantize(Decimal("0.01")),
+            is_published=True,
+        )
+        level = locked[item.id]
+        StockService.decrement(
+            stock_level_id=level.id,
+            quantity=item.quantity,
+            movement_type=StockMovement.MOVEMENT_ECOMMERCE_RESERVE,
+            reference_type="ecommerce_order",
+            reference_id=order.id,
+            notes="Storefront reservation",
+        )
+        StockReservation.objects.create(
+            order=order,
+            stock_level=level,
+            quantity=item.quantity,
+            expires_at=order.expires_at or now,
+            is_published=True,
+        )
+    cart.items.all().delete()
+    if payment_method == EcommerceOrder.PAYMENT_COD:
+        StockReservation.objects.filter(order=order).update(
+            status=StockReservation.STATUS_CONSUMED
+        )
+    return order, guest_raw
+
+
+@transaction.atomic
+def release_order_stock(order: EcommerceOrder, *, note: str = "") -> None:
+    if order.stock_released_at:
+        return
+    reservations = list(
+        StockReservation.objects.select_for_update().filter(
+            order=order, status=StockReservation.STATUS_RESERVED
+        )
+    )
+    for reservation in reservations:
+        StockService.increment(
+            stock_level_id=reservation.stock_level_id,
+            quantity=reservation.quantity,
+            movement_type=StockMovement.MOVEMENT_ECOMMERCE_RELEASE,
+            reference_type="ecommerce_order",
+            reference_id=order.id,
+            notes=note or "Release reserved storefront stock",
+        )
+        reservation.status = StockReservation.STATUS_RELEASED
+        reservation.released_at = timezone.now()
+        reservation.save(update_fields=["status", "released_at", "updated_at"])
+    order.stock_released_at = timezone.now()
+    order.save(update_fields=["stock_released_at", "updated_at"])
+
+
+@transaction.atomic
+def confirm_paid_order(order: EcommerceOrder) -> EcommerceOrder:
+    order = EcommerceOrder.objects.select_for_update().get(pk=order.pk)
+    if order.status == EcommerceOrder.STATUS_CONFIRMED:
+        return order
+    if order.status == EcommerceOrder.STATUS_PAID_UNFULFILLABLE:
+        return order
+    late = bool(order.stock_released_at) or order.status in {
+        EcommerceOrder.STATUS_EXPIRED,
+        EcommerceOrder.STATUS_CANCELLED,
+    }
+    if late:
+        previous = order.status
+        order.status = EcommerceOrder.STATUS_PAID_UNFULFILLABLE
+        order.save(update_fields=["status", "updated_at"])
+        OrderStatusEvent.objects.create(
+            order=order,
+            from_status=previous,
+            to_status=order.status,
+            note="Late payment after reservation expiry",
+            is_published=True,
+        )
+        return order
+    previous = order.status
+    order.status = EcommerceOrder.STATUS_CONFIRMED
+    order.confirmed_at = timezone.now()
+    order.save(update_fields=["status", "confirmed_at", "updated_at"])
+    StockReservation.objects.filter(
+        order=order, status=StockReservation.STATUS_RESERVED
+    ).update(status=StockReservation.STATUS_CONSUMED)
+    OrderStatusEvent.objects.create(
+        order=order, from_status=previous, to_status=order.status, is_published=True
+    )
+    return order
+
+
+@transaction.atomic
+def expire_pending_order(order: EcommerceOrder) -> None:
+    order = EcommerceOrder.objects.select_for_update().get(pk=order.pk)
+    if order.status != EcommerceOrder.STATUS_PENDING_PAYMENT:
+        return
+    release_order_stock(order, note="Payment expired")
+    previous = order.status
+    order.status = EcommerceOrder.STATUS_EXPIRED
+    order.save(update_fields=["status", "updated_at"])
+    OrderStatusEvent.objects.create(
+        order=order, from_status=previous, to_status=order.status, is_published=True
+    )
