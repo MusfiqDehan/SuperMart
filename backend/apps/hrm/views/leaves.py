@@ -1,0 +1,143 @@
+from rest_framework import status
+from rest_framework.permissions import SAFE_METHODS
+from apps.access.permissions import HasFeaturePermission
+from shared.pagination import CursorPagination
+from shared.responses import success_response, error_response
+from apps.hrm.models import Leave, LeaveBalance
+from apps.hrm.serializers import LeaveSerializer, LeaveBalanceSerializer
+from apps.hrm.views.base import BranchScopedHrmView
+
+
+class LeaveListCreateView(BranchScopedHrmView):
+    queryset = Leave.objects.select_related(
+        "employee", "leave_type", "approved_by"
+    ).order_by("-from_date")
+    serializer_class = LeaveSerializer
+    permission_classes = [HasFeaturePermission.require("leaves", "view")]
+
+    def get_permissions(self):
+        if self.request.method in SAFE_METHODS:
+            return [HasFeaturePermission.require("leaves", "view")()]
+        return [HasFeaturePermission.require("leaves", "edit")()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        employee = self.request.query_params.get("employee")
+        if employee:
+            qs = qs.filter(employee_id=employee)
+        leave_status = self.request.query_params.get("status")
+        if leave_status:
+            qs = qs.filter(status=leave_status)
+        return qs
+
+    def get_success_message(self, action: str) -> str:
+        return {
+            "list": "Leaves retrieved successfully.",
+            "create": "Leave request submitted successfully.",
+        }.get(action, "Operation successful.")
+
+
+def _approve_leave(view, request, pk):
+    leave = view.get_object()
+    if leave.status != Leave.STATUS_APPLIED:
+        return error_response(
+            message="Only applied leaves can be approved.",
+            error_code="INVALID_STATUS",
+            http_status=status.HTTP_400_BAD_REQUEST,
+        )
+    leave.status = Leave.STATUS_APPROVED
+    leave.save(update_fields=["status", "updated_at"])
+    return success_response(
+        data=LeaveSerializer(leave).data,
+        message="Leave approved successfully.",
+    )
+
+
+def _reject_leave(view, request, pk):
+    leave = view.get_object()
+    if leave.status != Leave.STATUS_APPLIED:
+        return error_response(
+            message="Only applied leaves can be rejected.",
+            error_code="INVALID_STATUS",
+            http_status=status.HTTP_400_BAD_REQUEST,
+        )
+    reason = request.data.get("rejection_reason", "")
+    leave.status = Leave.STATUS_REJECTED
+    leave.rejection_reason = reason
+    leave.save(update_fields=["status", "rejection_reason", "updated_at"])
+    return success_response(
+        data=LeaveSerializer(leave).data,
+        message="Leave rejected.",
+    )
+
+
+def _cancel_leave(view, request, pk):
+    leave = view.get_object()
+    if leave.status not in (Leave.STATUS_APPLIED, Leave.STATUS_APPROVED):
+        return error_response(
+            message="This leave cannot be cancelled.",
+            error_code="INVALID_STATUS",
+            http_status=status.HTTP_400_BAD_REQUEST,
+        )
+    leave.status = Leave.STATUS_CANCELLED
+    leave.save(update_fields=["status", "updated_at"])
+    return success_response(
+        data=LeaveSerializer(leave).data,
+        message="Leave cancelled.",
+    )
+
+
+class LeaveDetailView(BranchScopedHrmView):
+    queryset = Leave.objects.select_related("employee__branch", "leave_type", "approved_by")
+    serializer_class = LeaveSerializer
+    permission_classes = [HasFeaturePermission.require("leaves", "view")]
+    pagination_class = CursorPagination
+
+    def get_permissions(self):
+        if self.request.method in SAFE_METHODS:
+            return [HasFeaturePermission.require("leaves", "view")()]
+        return [HasFeaturePermission.require("leaves", "edit")()]
+    actions = {
+        "approve": _approve_leave,
+        "reject": _reject_leave,
+        "cancel": _cancel_leave,
+    }
+
+    def get_success_message(self, action: str) -> str:
+        return {
+            "retrieve": "Leave retrieved successfully.",
+            "update": "Leave updated successfully.",
+            "delete": "Leave deleted successfully.",
+        }.get(action, "Operation successful.")
+
+
+class LeaveBalanceListView(BranchScopedHrmView):
+    queryset = LeaveBalance.objects.select_related(
+        "employee__branch", "leave_type"
+    ).order_by(
+        "-year"
+    )
+    serializer_class = LeaveBalanceSerializer
+    permission_classes = [HasFeaturePermission.require("leaves", "view")]
+    pagination_class = CursorPagination
+
+    def get_permissions(self):
+        if self.request.method in SAFE_METHODS:
+            return [HasFeaturePermission.require("leaves", "view")()]
+        return [HasFeaturePermission.require("leaves", "edit")()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        employee = self.request.query_params.get("employee")
+        if employee:
+            qs = qs.filter(employee_id=employee)
+        year = self.request.query_params.get("year")
+        if year:
+            qs = qs.filter(year=year)
+        return qs
+
+    def get_success_message(self, action: str) -> str:
+        return {
+            "list": "Leave balances retrieved successfully.",
+            "create": "Leave balance created successfully.",
+        }.get(action, "Operation successful.")
