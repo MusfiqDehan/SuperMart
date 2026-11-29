@@ -1,0 +1,79 @@
+"""Platform-level module keys for platform RBAC."""
+
+# Platform Overview
+PLATFORM_MODULE_DASHBOARD = "platform.dashboard"
+PLATFORM_MODULE_TENANTS = "platform.tenants"
+PLATFORM_MODULE_SUBSCRIPTIONS = "platform.subscriptions"
+PLATFORM_MODULE_PACKAGES = "platform.packages"
+PLATFORM_MODULE_PRODUCTS = "platform.products"
+PLATFORM_MODULE_DOMAIN = "platform.domain"
+PLATFORM_MODULE_INVOICES = "platform.invoices"
+
+# Platform Admin
+PLATFORM_MODULE_PLATFORM_USERS = "platform.platform_users"
+PLATFORM_MODULE_FEATURES = "platform.features"
+PLATFORM_MODULE_AUDIT_LOGS = "platform.audit_logs"
+PLATFORM_MODULE_SETTINGS = "platform.settings"
+PLATFORM_MODULE_BILLING = "platform.billing"
+
+# Content (CMS)
+PLATFORM_MODULE_PAGES = "platform.pages"
+PLATFORM_MODULE_BLOGS = "platform.blogs"
+PLATFORM_MODULE_LOCATIONS = "platform.locations"
+PLATFORM_MODULE_TESTIMONIALS = "platform.testimonials"
+PLATFORM_MODULE_FAQ = "platform.faq"
+
+PLATFORM_MODULES = {
+    PLATFORM_MODULE_DASHBOARD: "Dashboard",
+    PLATFORM_MODULE_TENANTS: "Companies",
+    PLATFORM_MODULE_SUBSCRIPTIONS: "Subscriptions",
+    PLATFORM_MODULE_PACKAGES: "Packages",
+    PLATFORM_MODULE_PRODUCTS: "Software Products",
+    PLATFORM_MODULE_DOMAIN: "Domain",
+    PLATFORM_MODULE_INVOICES: "Invoices",
+    PLATFORM_MODULE_PLATFORM_USERS: "Platform Users",
+    PLATFORM_MODULE_FEATURES: "Feature Registry",
+    PLATFORM_MODULE_AUDIT_LOGS: "Audit Logs",
+    PLATFORM_MODULE_SETTINGS: "Settings",
+    PLATFORM_MODULE_BILLING: "Billing",
+    PLATFORM_MODULE_PAGES: "Pages",
+    PLATFORM_MODULE_BLOGS: "Blog",
+    PLATFORM_MODULE_LOCATIONS: "Location",
+    PLATFORM_MODULE_TESTIMONIALS: "Testimonials",
+    PLATFORM_MODULE_FAQ: "FAQ",
+}
+
+PLATFORM_MODULE_KEYS = list(PLATFORM_MODULES.keys())
+
+PLATFORM_ROLE_SUPERADMIN = "superadmin"
+PLATFORM_ROLE_PLATFORM_MANAGER = "platform_manager"
+PLATFORM_ROLE_SUPPORT_AGENT = "support_agent"
+
+PREDEFINED_PLATFORM_ROLE_PERMISSIONS = {
+    PLATFORM_ROLE_SUPERADMIN: {key: "full" for key in PLATFORM_MODULE_KEYS},
+    PLATFORM_ROLE_PLATFORM_MANAGER: {
+        PLATFORM_MODULE_DASHBOARD: "full",
+        PLATFORM_MODULE_TENANTS: "full",
+        PLATFORM_MODULE_SUBSCRIPTIONS: "full",
+        PLATFORM_MODULE_PACKAGES: "view",
+        PLATFORM_MODULE_PRODUCTS: "view",
+        PLATFORM_MODULE_DOMAIN: "view",
+        PLATFORM_MODULE_INVOICES: "view",
+        PLATFORM_MODULE_PLATFORM_USERS: "view",
+        PLATFORM_MODULE_FEATURES: "view",
+        PLATFORM_MODULE_AUDIT_LOGS: "view",
+        PLATFORM_MODULE_SETTINGS: "view",
+        PLATFORM_MODULE_BILLING: "view",
+        PLATFORM_MODULE_PAGES: "view",
+        PLATFORM_MODULE_BLOGS: "view",
+        PLATFORM_MODULE_LOCATIONS: "view",
+        PLATFORM_MODULE_TESTIMONIALS: "view",
+        PLATFORM_MODULE_FAQ: "view",
+    },
+    PLATFORM_ROLE_SUPPORT_AGENT: {
+        PLATFORM_MODULE_DASHBOARD: "view",
+        PLATFORM_MODULE_TENANTS: "view",
+        PLATFORM_MODULE_SUBSCRIPTIONS: "view",
+        PLATFORM_MODULE_AUDIT_LOGS: "view",
+    },
+}
