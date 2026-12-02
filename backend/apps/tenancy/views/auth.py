@@ -1,0 +1,238 @@
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
+
+from apps.tenancy.openapi import (
+    TENANT_TENANCY_TAG,
+    envelope_responses,
+    public_post_schema,
+)
+from apps.tenancy.serializers import (
+    ChangePasswordSerializer,
+    TenantAuthSerializer,
+    TokenRefreshSerializer,
+    UserProfileSerializer,
+)
+from apps.tenancy.services import AuthService, PasswordService, TenantAuditService
+from django.db.utils import ProgrammingError
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+from shared.auth import (
+    clear_auth_cookies,
+    get_refresh_token_from_request,
+    set_auth_cookies,
+)
+from shared.responses import error_response, success_response
+from shared.responses.error_codes import ErrorCode
+from shared.services.asset_attachment import serialize_asset_summary
+from shared.views.public import PublicAPIView
+
+
+@public_post_schema(
+    request=TenantAuthSerializer,
+    summary="Authenticate a tenant user",
+    description=(
+        "Authenticates a tenant user on the public schema using email, password, and "
+        "tenant domain or subdomain. Returns JWT access and refresh tokens plus tenant "
+        "metadata on success. Rate limited to 30 requests per minute."
+    ),
+    responses=envelope_responses(
+        (
+            status.HTTP_200_OK,
+            "Login successful; returns JWT access and refresh tokens.",
+        ),
+        (status.HTTP_401_UNAUTHORIZED, "Invalid credentials."),
+        (status.HTTP_403_FORBIDDEN, "Tenant access denied."),
+    ),
+)
+class TenantAuthenticationView(PublicAPIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "tenant_auth"
+
+    def post(self, request):
+        serializer = TenantAuthSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payload = serializer.validated_data
+        try:
+            tokens = AuthService.login(
+                email=payload["email"],
+                password=payload["password"],
+                domain=payload["domain"],
+                subdomain=payload["subdomain"],
+                request=request,
+            )
+        except PermissionError as exc:
+            return error_response(
+                message=str(exc),
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        except ValueError as exc:
+            return error_response(
+                message=str(exc),
+                error_code=str(ErrorCode.INVALID_CREDENTIALS),
+                http_status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        TenantAuditService.log(
+            request=request,
+            action="tenant.auth.login",
+            tenant=tokens.tenant,
+            target_type="user",
+            target_id=tokens.user.id,
+            metadata={"email": payload["email"], "domain": tokens.domain},
+        )
+        tenant_payload = {
+            "id": str(tokens.tenant.id),
+            "name": tokens.tenant.name,
+            "schema_name": tokens.tenant.schema_name,
+            "domain": tokens.domain,
+            "primary_color": tokens.tenant.primary_color,
+            "secondary_color": tokens.tenant.secondary_color,
+        }
+        try:
+            company_logo = serialize_asset_summary(
+                tokens.tenant.get_company_logo_asset()
+            )
+        except ProgrammingError:
+            company_logo = None
+        if company_logo is not None:
+            tenant_payload["company_logo"] = company_logo
+        response = success_response(
+            data={
+                "access": tokens.access,
+                "refresh": tokens.refresh,
+                "tenant": tenant_payload,
+            },
+            message="Login successful.",
+        )
+        # Browser clients keep tokens in httpOnly cookies; the body copy stays
+        # for non-browser clients (desktop app).
+        set_auth_cookies(response, access=tokens.access, refresh=tokens.refresh)
+        return response
+
+
+@public_post_schema(
+    request=TokenRefreshSerializer,
+    summary="Refresh JWT access token",
+    description=(
+        "Exchanges a valid refresh token for a new access token pair. No authentication "
+        "header is required; supply the refresh token in the request body or rely on "
+        "the httpOnly cookie set at login."
+    ),
+    responses=envelope_responses(
+        (status.HTTP_200_OK, "Token refreshed."),
+        (status.HTTP_401_UNAUTHORIZED, "Invalid or expired refresh token."),
+    ),
+)
+class TokenRefreshView(PublicAPIView):
+    throttle_scope = "tenant_auth_refresh"
+
+    def post(self, request):
+        refresh_token = (
+            get_refresh_token_from_request(request)
+            or request.data.get("refresh")
+            or ""
+        )
+        if not refresh_token:
+            return error_response(
+                message="Refresh token is required.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            tokens = AuthService.refresh(refresh_token)
+        except Exception:
+            return error_response(
+                message="Invalid or expired refresh token.",
+                error_code=str(ErrorCode.TOKEN_EXPIRED),
+                http_status=status.HTTP_401_UNAUTHORIZED,
+            )
+        response = success_response(data=tokens, message="Token refreshed.")
+        set_auth_cookies(response, access=tokens["access"], refresh=tokens["refresh"])
+        return response
+
+
+@extend_schema(
+    tags=[TENANT_TENANCY_TAG],
+    summary="Log out",
+    description=(
+        "Blacklists the supplied refresh token (body or httpOnly cookie) and "
+        "clears the auth cookies. With BLACKLIST_AFTER_ROTATION enabled, "
+        "blacklisted tokens can never be reused."
+    ),
+    responses=envelope_responses((status.HTTP_200_OK, "Logged out.")),
+    auth=[],
+)
+class LogoutView(PublicAPIView):
+
+    def post(self, request):
+        from rest_framework_simplejwt.exceptions import TokenError
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        refresh_token = get_refresh_token_from_request(request)
+        if refresh_token:
+            try:
+                RefreshToken(refresh_token).blacklist()
+            except TokenError:
+                pass
+        response = success_response(data={}, message="Logged out.")
+        clear_auth_cookies(response)
+        return response
+
+
+@extend_schema(
+    tags=[TENANT_TENANCY_TAG],
+    summary="Get current tenant user profile",
+    description=(
+        "Returns the authenticated user's profile within the resolved tenant schema. "
+        "Requires a valid JWT bearer token."
+    ),
+    responses={
+        status.HTTP_200_OK: OpenApiResponse(
+            description="Authenticated user profile envelope."
+        ),
+    },
+)
+class MeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return success_response(
+            data=UserProfileSerializer(request.user).data,
+            message="Profile retrieved.",
+        )
+
+
+@extend_schema(
+    tags=[TENANT_TENANCY_TAG],
+    summary="Change password for the authenticated user",
+    description=(
+        "Changes the password for the currently authenticated tenant user. Requires the "
+        "current password and a validated new password."
+    ),
+    request=ChangePasswordSerializer,
+    responses=envelope_responses(
+        (status.HTTP_200_OK, "Password changed successfully."),
+        (status.HTTP_400_BAD_REQUEST, "Validation error."),
+    ),
+)
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            PasswordService.change_password(
+                user=request.user,
+                current_password=serializer.validated_data["current_password"],
+                new_password=serializer.validated_data["new_password"],
+            )
+        except ValueError as exc:
+            return error_response(
+                message=str(exc),
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        return success_response(data={}, message="Password changed successfully.")
