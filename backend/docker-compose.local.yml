@@ -1,0 +1,138 @@
+# Explicit project name — Compose otherwise defaults to this directory's basename
+# ("backend"), which collides with any other repo that also has a "backend" folder
+# on the same Docker host (each gets grouped into the same project, and `up`/`ps`/
+# `down` can then target the wrong project's containers/volumes/network).
+name: supermart-backend-local
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: supermart-backend-local
+    image: supermart-backend-local:latest
+    env_file: .env.local
+    ports:
+      - "8002:8002"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+      - backend_media_local:/app/media
+    # Image copies entrypoint to /entrypoint.sh; local bind-mount lives at /app.
+    entrypoint: ["sh", "/app/entrypoint.sh"]
+    environment:
+      # Always provision the local Advance demo tenant in Compose, even if
+      # .env.local was copied before SEED_DEMO_TENANT existed.
+      SEED_DEMO_TENANT: "true"
+    # gunicorn + uvicorn workers instead of a single daphne process: daphne has no
+    # worker flag, so every sync view was funnelled through one thread_sensitive
+    # executor thread and a slow dashboard query head-of-line-blocked every other
+    # request. Nothing here uses websockets/channels, so nothing needs daphne.
+    command: ["sh", "-c", "python manage.py seed_demo_tenant && exec gunicorn config.asgi:application -k config.workers.DjangoUvicornWorker -w 2 -b 0.0.0.0:8002 --reload --access-logfile -"]
+    # 2g, not prod's 1536m: the documented test workflow runs pytest inside this
+    # container, and the suite (which builds per-tenant schemas) plus two gunicorn
+    # workers gets OOM-killed at 1g — the whole container dies with exit 137.
+    mem_limit: 2g
+    restart: unless-stopped
+
+  celery_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: supermart-celery-worker-local
+    image: supermart-backend-local:latest
+    user: "app"
+    env_file:
+      - .env.local
+      - .env.local.celery
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    # --max-tasks-per-child recycles workers so RSS cannot grow without bound
+    # (prod already does this; local did not).
+    command: ["celery", "-A", "config.celery:app", "worker", "--loglevel=INFO", "--concurrency=2", "--max-tasks-per-child=100"]
+    mem_limit: 768m
+    volumes:
+      - .:/app
+      - backend_media_local:/app/media
+    restart: unless-stopped
+
+  celery_beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: supermart-celery-beat-local
+    image: supermart-backend-local:latest
+    user: "app"
+    env_file:
+      - .env.local
+      - .env.local.celery
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    command: ["celery", "-A", "config.celery:app", "beat", "--loglevel=INFO", "--pidfile=/tmp/celerybeat.pid", "--schedule=/tmp/celerybeat-schedule"]
+    mem_limit: 256m
+    volumes:
+      - .:/app
+      - backend_media_local:/app/media
+    restart: unless-stopped
+
+  # NOTE: a privileged `redis-sysctl-init` service used to run
+  # `sysctl -w vm.overcommit_memory=1` here with network_mode: host. That changes the
+  # HOST kernel, not the container's: it tells Linux to accept allocations it cannot
+  # back, so an over-committed dev stack swap-thrashes the whole machine instead of
+  # one container failing. It was removed. If a machine still has the old value, run
+  # `sudo sysctl -w vm.overcommit_memory=0` once (and drop any /etc/sysctl.d entry).
+  # Redis only wanted this for fork-based BGSAVE; the maxmemory cap below is the
+  # right fix for a dev box.
+  redis:
+    image: redis:8.8-alpine
+    container_name: supermart-redis-local
+    env_file: .env.local
+    mem_limit: 384m
+    command:
+      - sh
+      - -c
+      - redis-server --save 60 1000 --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass "$$REDIS_PASSWORD"
+    ports:
+      - "6381:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  db:
+    image: postgres:18.4-alpine
+    container_name: supermart-db-local
+    env_file: .env.local
+    mem_limit: 1g
+    ports:
+      - "5452:5432"
+    volumes:
+      - postgres_data_local:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  postgres_data_local:
+    name: supermart_backend_postgres_data_local
+  backend_media_local:
+    name: supermart_backend_media_local
