@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capability for the main window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "opener:default",
+    "sql:default",
+    "store:default",
+    "stronghold:default",
+    {
+      "identifier": "http:default",
+      "allow": [
+        { "url": "https://supermart.musfiqdehan.com/**" },
+        { "url": "https://*.musfiqdehan.com/**" },
+        { "url": "http://localhost:8002/**" },
+        { "url": "http://127.0.0.1:8002/**" }
+      ]
+    }
+  ]
+}
