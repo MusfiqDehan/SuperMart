@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="SuperMart POS">
+  <title>SuperMart POS</title>
+  <defs>
+    <linearGradient id="sm-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0ac79e"/>
+      <stop offset="100%" stop-color="#048f77"/>
+    </linearGradient>
+    <linearGradient id="sm-scan" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity=".9"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="sm-clip">
+      <rect x="0" y="0" width="64" height="64" rx="15"/>
+    </clipPath>
+  </defs>
+
+  <style>
+    /* Animation lives inside the file so it still runs when the logo is used as
+       an &lt;img src&gt;, where external stylesheets never apply. */
+    .scan   { animation: sm-scan 2.8s cubic-bezier(.4,0,.2,1) infinite; }
+    .bag    { animation: sm-pop 2.8s ease-in-out infinite; transform-origin: 32px 38px; }
+    .handle { animation: sm-lift 2.8s ease-in-out infinite; transform-origin: 32px 24px; }
+    .coin   { animation: sm-blip 2.8s ease-in-out infinite; transform-origin: 32px 38px; }
+
+    @keyframes sm-scan {
+      0%        { transform: translateY(-14px); opacity: 0; }
+      12%       { opacity: 1; }
+      55%       { opacity: 1; }
+      70%, 100% { transform: translateY(62px); opacity: 0; }
+    }
+    @keyframes sm-pop  { 0%,72%,100% { transform: scale(1); } 80% { transform: scale(1.06); } }
+    @keyframes sm-lift { 0%,72%,100% { transform: translateY(0); } 80% { transform: translateY(-1.5px); } }
+    @keyframes sm-blip {
+      0%, 70%   { opacity: 0; transform: scale(.6); }
+      82%       { opacity: 1; transform: scale(1); }
+      100%      { opacity: 0; transform: scale(1); }
+    }
+
+    /* Respect the viewer's motion preference: keep the mark, drop the movement. */
+    @media (prefers-reduced-motion: reduce) {
+      .scan, .bag, .handle, .coin { animation: none; }
+      .scan, .coin { opacity: 0; }
+    }
+  </style>
+
+  <rect width="64" height="64" rx="15" fill="url(#sm-bg)"/>
+
+  <g clip-path="url(#sm-clip)">
+    <!-- shopping bag -->
+    <g class="bag">
+      <path d="M17 26h30l-2.6 22.2A4 4 0 0 1 40.4 52H23.6a4 4 0 0 1-4-3.8L17 26Z"
+            fill="#ffffff" fill-opacity=".96"/>
+      <path d="M17 26h30l-.5 4.2H17.5L17 26Z" fill="#092C4C" fill-opacity=".12"/>
+    </g>
+
+    <!-- bag handle -->
+    <path class="handle" d="M25 27v-4.5a7 7 0 0 1 14 0V27"
+          fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round"/>
+
+    <!-- barcode on the bag face -->
+    <g fill="#092C4C" fill-opacity=".55">
+      <rect x="25" y="35" width="2" height="10" rx="1"/>
+      <rect x="29" y="35" width="1.2" height="10" rx=".6"/>
+      <rect x="32.4" y="35" width="2.4" height="10" rx="1.2"/>
+      <rect x="37" y="35" width="1.2" height="10" rx=".6"/>
+    </g>
+
+    <!-- scanner sweep -->
+    <rect class="scan" x="8" y="0" width="48" height="3" rx="1.5" fill="url(#sm-scan)"/>
+  </g>
+
+  <!-- confirmation blip once the sweep completes -->
+  <circle class="coin" cx="46" cy="19" r="5.5" fill="#ffffff"/>
+  <path class="coin" d="m43.6 19 1.8 1.9 3.2-3.6" fill="none" stroke="#0ac79e"
+        stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
