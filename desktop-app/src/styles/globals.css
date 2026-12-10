@@ -1,0 +1,59 @@
+@import "tailwindcss";
+@import "../assets/fonts/urbanist.css";
+
+@theme {
+  --font-sans: "Urbanist", ui-sans-serif, system-ui, sans-serif;
+  --color-primary: #0ac79e;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #092c4c;
+  --color-secondary-foreground: #ffffff;
+  --color-success: #3eb780;
+  --color-danger: #ff0000;
+  --color-primary-100: #e6fbf6;
+  --color-secondary-100: #e4e8ec;
+  --color-toast: #333333;
+  --color-toast-warning: #b45309;
+  --color-background: #f5f7fa;
+  --color-foreground: #092c4c;
+  --color-card: #ffffff;
+  --color-card-foreground: #092c4c;
+  --color-muted: #e4e8ec;
+  --color-muted-foreground: #4e667f;
+  --color-border: #e4e8ec;
+  --color-input: #e4e8ec;
+  --color-ring: #0ac79e;
+  --color-destructive: #ff0000;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+}
+
+:root {
+  --primary: #0ac79e;
+  --primary-foreground: #ffffff;
+  --secondary: #092c4c;
+  --secondary-foreground: #ffffff;
+  --background: #f5f7fa;
+  --foreground: #092c4c;
+  --card: #ffffff;
+  --card-foreground: #092c4c;
+  --muted: #e4e8ec;
+  --muted-foreground: #4e667f;
+  --border: #e4e8ec;
+  --input: #e4e8ec;
+  --ring: #0ac79e;
+  --destructive: #ff0000;
+  --radius: 0.5rem;
+}
+
+* {
+  border-color: var(--border);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font-sans);
+  background: var(--background);
+  color: var(--foreground);
+}
