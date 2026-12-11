@@ -113,8 +113,11 @@ def initiate_for_tenant(
     billing_cycle: str,
     request,
     software_product_slug: str | None = None,
+    coupon_code: str = "",
 ) -> tuple[str, str, TenantSubscriptionInvoice]:
     """Create pending invoice and initiate gateway. Returns (gateway_url, tran_id, invoice)."""
+    from apps.billing.models import PlatformCoupon
+
     public_schema = get_public_schema_name()
     with schema_context(public_schema):
         with transaction.atomic():
@@ -123,8 +126,10 @@ def initiate_for_tenant(
                 package_slug=package_slug,
                 software_product_slug=software_product_slug,
             )
-            if not pkg.is_public:
-                raise ValueError(f"Package '{package_slug}' is not publicly available.")
+            if not pkg.is_public or not pkg.is_self_service or pkg.pricing_model == "custom":
+                raise ValueError(
+                    f"Package '{package_slug}' requires contacting sales for activation."
+                )
 
             if billing_cycle == "yearly":
                 amount_usd = pkg.price_yearly
@@ -132,6 +137,19 @@ def initiate_for_tenant(
             else:
                 amount_usd = pkg.price_monthly
                 period_days = 30
+
+            applied_coupon = None
+            normalized_code = (coupon_code or "").strip().upper()
+            if normalized_code:
+                applied_coupon = PlatformCoupon.objects.filter(
+                    code__iexact=normalized_code
+                ).first()
+                if applied_coupon is None:
+                    raise ValueError("Invalid coupon code.")
+                discount = applied_coupon.calculate_discount(amount_usd, pkg.slug)
+                amount_usd = max(Decimal("0.00"), amount_usd - discount)
+                applied_coupon.used_count += 1
+                applied_coupon.save(update_fields=["used_count", "updated_at"])
 
             now = timezone.now()
             period_end = now + timedelta(days=period_days)
