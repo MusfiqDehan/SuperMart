@@ -6,7 +6,11 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from apps.access.permissions import CanManageTenantBranding
+from apps.access.permissions import (
+    HasAnyFeaturePermission,
+    HasFeaturePermission,
+)
+from apps.access.services.permissions import user_can
 from apps.tenancy.openapi import TENANT_TENANCY_TAG
 from apps.tenancy.serializers.branding import TenantBrandingSerializer
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -45,7 +49,12 @@ class TenantBrandingView(APIView):
 
     def get_permissions(self):
         if self.request.method in ("PATCH", "PUT"):
-            return [IsAuthenticated(), CanManageTenantBranding()]
+            return [
+                IsAuthenticated(),
+                HasAnyFeaturePermission.require(
+                    "custom_store_name", "custom_theme_color", level="edit"
+                )(),
+            ]
         return [IsAuthenticated()]
 
     def get(self, request):
@@ -86,6 +95,22 @@ class TenantBrandingView(APIView):
                 error_code=str(ErrorCode.NOT_FOUND),
                 http_status=status.HTTP_404_NOT_FOUND,
             )
+        payload = request.data if isinstance(request.data, dict) else {}
+        if "name" in payload and not user_can(request.user, "custom_store_name", "edit"):
+            return error_response(
+                message="Custom store name is not enabled for your plan or role.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        color_fields = {"primary_color", "secondary_color", "reset_colors"}
+        if color_fields.intersection(payload.keys()) and not user_can(
+            request.user, "custom_theme_color", "edit"
+        ):
+            return error_response(
+                message="Custom brand theme color is not enabled for your plan or role.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
         serializer = TenantBrandingSerializer(
             tenant, data=request.data, partial=True
         )
@@ -118,7 +143,10 @@ class TenantBrandingView(APIView):
     },
 )
 class TenantCompanyLogoView(APIView):
-    permission_classes = [IsAuthenticated, CanManageTenantBranding]
+    permission_classes = [
+        IsAuthenticated,
+        HasFeaturePermission.require("custom_logo", "edit"),
+    ]
     parser_classes = [MultiPartParser, FormParser]
 
     def put(self, request):
