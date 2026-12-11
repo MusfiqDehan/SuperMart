@@ -52,6 +52,10 @@ urlpatterns = [
         "api/v1/ecommerce/",
         include(("apps.ecommerce.urls", "ecommerce"), namespace="ecommerce"),
     ),
+    path(
+        "api/v1/notifications/",
+        include(("apps.notifications.urls", "notifications"), namespace="notifications"),
+    ),
 ]
 
 urlpatterns += dev_tooling_urlpatterns()
