@@ -144,6 +144,14 @@ def test_profile_picture_upload_requires_authentication(tenant, tenant_domain):
 
 @pytest.mark.django_db
 def test_tenant_branding_logo_endpoints(tenant, tenant_domain, tenant_schema):
+    from django_tenants.utils import get_public_schema_name
+    from apps.tenancy.services.features import invalidate_tenant_features
+
+    with schema_context(get_public_schema_name()):
+        tenant.features = {"custom_logo": True, "custom_theme_color": True, "custom_store_name": True}
+        tenant.save(update_fields=["features"])
+        invalidate_tenant_features(tenant.id)
+
     User = get_user_model()
     with schema_context(tenant.schema_name):
         connection.set_tenant(tenant)
@@ -185,6 +193,20 @@ def test_tenant_branding_logo_endpoints(tenant, tenant_domain, tenant_schema):
     )
     assert branding_after_delete.data["data"].get("company_logo") is None
 
+    # Disabling custom_logo via Platform Admin override blocks logo upload even for tenant admin
+    with schema_context(get_public_schema_name()):
+        tenant.features = {"custom_logo": False}
+        tenant.save(update_fields=["features"])
+        invalidate_tenant_features(tenant.id)
+
+    blocked = client.put(
+        "/api/v1/tenancy/settings/branding/logo/",
+        {"file": _image("logo.png")},
+        format="multipart",
+        HTTP_HOST="test-tenant.localhost",
+    )
+    assert blocked.status_code == 403
+
 
 @pytest.mark.django_db
 def test_tenant_branding_logo_requires_permission(tenant, tenant_domain, tenant_schema):
@@ -216,6 +238,24 @@ def test_tenant_branding_logo_requires_permission(tenant, tenant_domain, tenant_
 
 @pytest.mark.django_db
 def test_tenant_branding_colors_get_and_patch(tenant, tenant_domain, tenant_schema):
+    from django_tenants.utils import get_public_schema_name
+    from apps.tenancy.models import PlatformSettings
+    from apps.tenancy.services.features import invalidate_tenant_features
+
+    with schema_context(get_public_schema_name()):
+        ps = PlatformSettings.get_solo()
+        ps.primary_color = "#7C3AED"
+        ps.secondary_color = "#1E1B4B"
+        ps.save()
+        tenant.features = {
+            "custom_theme_color": True,
+            "custom_store_name": True,
+            "custom_logo": True,
+        }
+        tenant.uses_platform_branding = True
+        tenant.save(update_fields=["features", "uses_platform_branding"])
+        invalidate_tenant_features(tenant.id)
+
     User = get_user_model()
     with schema_context(tenant.schema_name):
         connection.set_tenant(tenant)
@@ -248,6 +288,19 @@ def test_tenant_branding_colors_get_and_patch(tenant, tenant_domain, tenant_sche
     )
     assert read_as_cashier.status_code == 200
     assert read_as_cashier.data["data"]["primary_color"] == "#7C3AED"
+    assert read_as_cashier.data["data"]["uses_platform_branding"] is True
+
+    # Live inheritance: updating PlatformSettings.primary_color updates inheriting tenants immediately
+    with schema_context(get_public_schema_name()):
+        ps = PlatformSettings.get_solo()
+        ps.primary_color = "#4F46E5"
+        ps.save()
+    inherited_read = client.get(
+        "/api/v1/tenancy/settings/branding/",
+        HTTP_HOST="test-tenant.localhost",
+    )
+    assert inherited_read.status_code == 200
+    assert inherited_read.data["data"]["primary_color"] == "#4F46E5"
 
     cashier_patch = client.patch(
         "/api/v1/tenancy/settings/branding/",
@@ -260,13 +313,54 @@ def test_tenant_branding_colors_get_and_patch(tenant, tenant_domain, tenant_sche
     client.force_authenticate(user=admin)
     update = client.patch(
         "/api/v1/tenancy/settings/branding/",
-        {"primary_color": "#ff8800", "secondary_color": "#1a1a2e"},
+        {"name": "Fresh Violet Mart", "primary_color": "#ff8800", "secondary_color": "#1a1a2e"},
         format="json",
         HTTP_HOST="test-tenant.localhost",
     )
     assert update.status_code == 200
+    assert update.data["data"]["name"] == "Fresh Violet Mart"
     assert update.data["data"]["primary_color"] == "#FF8800"
     assert update.data["data"]["secondary_color"] == "#1A1A2E"
+    assert update.data["data"]["uses_platform_branding"] is False
+
+    # Reset back to platform default color
+    reset = client.patch(
+        "/api/v1/tenancy/settings/branding/",
+        {"reset_colors": True},
+        format="json",
+        HTTP_HOST="test-tenant.localhost",
+    )
+    assert reset.status_code == 200
+    assert reset.data["data"]["uses_platform_branding"] is True
+    assert reset.data["data"]["primary_color"] == "#4F46E5"
+
+    # Granular gate: disabling custom_theme_color blocks color changes while allowing store name changes
+    with schema_context(get_public_schema_name()):
+        tenant.features = {"custom_theme_color": False, "custom_store_name": True}
+        tenant.save(update_fields=["features"])
+        invalidate_tenant_features(tenant.id)
+
+    color_blocked = client.patch(
+        "/api/v1/tenancy/settings/branding/",
+        {"primary_color": "#112233"},
+        format="json",
+        HTTP_HOST="test-tenant.localhost",
+    )
+    assert color_blocked.status_code == 403
+
+    name_allowed = client.patch(
+        "/api/v1/tenancy/settings/branding/",
+        {"name": "Renamed Store"},
+        format="json",
+        HTTP_HOST="test-tenant.localhost",
+    )
+    assert name_allowed.status_code == 200
+    assert name_allowed.data["data"]["name"] == "Renamed Store"
+
+    with schema_context(get_public_schema_name()):
+        tenant.features = {"custom_theme_color": True}
+        tenant.save(update_fields=["features"])
+        invalidate_tenant_features(tenant.id)
 
     invalid = client.patch(
         "/api/v1/tenancy/settings/branding/",
@@ -275,6 +369,30 @@ def test_tenant_branding_colors_get_and_patch(tenant, tenant_domain, tenant_sche
         HTTP_HOST="test-tenant.localhost",
     )
     assert invalid.status_code == 400
+
+
+@pytest.mark.django_db
+def test_public_branding_and_subdomain_check(tenant, tenant_domain, public_schema):
+    client = APIClient()
+    br = client.get("/api/v1/tenancy/public/branding/", HTTP_HOST="localhost")
+    assert br.status_code == 200
+    assert br.data["data"]["primary_color"].startswith("#")
+
+    taken = client.get(
+        "/api/v1/tenancy/public/check-subdomain/?subdomain=test-tenant",
+        HTTP_HOST="localhost",
+    )
+    assert taken.status_code == 200
+    assert taken.data["data"]["valid"] is True
+    assert taken.data["data"]["available"] is False
+
+    avail = client.get(
+        "/api/v1/tenancy/public/check-subdomain/?subdomain=brand-new-market",
+        HTTP_HOST="localhost",
+    )
+    assert avail.status_code == 200
+    assert avail.data["data"]["valid"] is True
+    assert avail.data["data"]["available"] is True
 
 
 @pytest.mark.django_db
