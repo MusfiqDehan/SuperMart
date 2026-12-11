@@ -62,6 +62,10 @@ def compute_effective_limits(tenant) -> EffectiveLimits:
         )
         result.max_admins = _max_or_unlimited(result.max_admins, pkg.max_admins)
         result.max_staff = _max_or_unlimited(result.max_staff, pkg.max_staff)
+        if getattr(pkg, "feature_policy", "") == "all":
+            from apps.tenancy.feature_registry import default_feature_keys
+
+            result.feature_keys.update(default_feature_keys())
         for pf in pkg.package_features.all():
             result.feature_keys.add(pf.feature.key)
         for rl in pkg.role_limits.all():
