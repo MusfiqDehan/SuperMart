@@ -115,8 +115,8 @@ def build_tenant_navigation(user, tenant=None) -> dict:
 
 def build_platform_navigation(user) -> dict:
     """Return ``{nav, routes}`` for a platform operator (public schema)."""
-    from apps.platform_owner.services.permissions import PlatformPermissionService
     from apps.tenancy.models import PERMISSION_HIERARCHY
+    from apps.tenancy.services.platform_permissions import PlatformPermissionService
 
     effective = PlatformPermissionService.get_permission_map(user)
 

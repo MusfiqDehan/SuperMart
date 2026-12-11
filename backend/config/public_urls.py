@@ -69,6 +69,10 @@ urlpatterns = [
         include(("apps.branch.urls.tenant", "branch"), namespace="branch"),
     ),
     path(
+        "api/v1/hrm/",
+        include(("apps.hrm.urls.tenant", "hrm"), namespace="hrm"),
+    ),
+    path(
         "api/v1/inventory/",
         include(("apps.inventory.urls.tenant", "inventory"), namespace="inventory"),
     ),
@@ -82,6 +86,10 @@ urlpatterns = [
             ("apps.configuration.urls.tenant", "configuration"),
             namespace="configuration",
         ),
+    ),
+    path(
+        "api/v1/notifications/",
+        include(("apps.notifications.urls", "notifications"), namespace="notifications"),
     ),
     path("api/v1/schema/", SpectacularAPIView.as_view(), name="schema"),
     path(

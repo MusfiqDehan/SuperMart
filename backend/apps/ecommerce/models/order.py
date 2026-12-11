@@ -58,6 +58,11 @@ class EcommerceOrder(BaseModel):
     payment_method = models.CharField(max_length=20, choices=PAYMENT_CHOICES)
     currency = models.CharField(max_length=10, default="USD")
     subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    discount_total = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0")
+    )
+    coupon_code = models.CharField(max_length=50, blank=True, default="")
+    shipping_method_name = models.CharField(max_length=120, blank=True, default="")
     tax_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     delivery_fee = models.DecimalField(
         max_digits=12, decimal_places=2, default=Decimal("0")

@@ -7,14 +7,25 @@ Unauthenticated public endpoints may use X-Tenant-Schema or X-Tenant-Subdomain.
 
 from django.conf import settings
 from django.db import connection
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.urls import set_urlconf
 from django_tenants.middleware.main import TenantMainMiddleware
 from django_tenants.utils import get_public_schema_name
 
 from shared.cache.helpers import DOMAIN_TTL, domain_schema_key, get_cached_value
+from shared.responses.error_codes import ErrorCode
 
 from apps.tenancy.models import Domain
+
+_SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+# Session/auth paths that remain callable even when a tenant is in read-only mode
+# so staff and shoppers can still sign in, refresh tokens, and sign out to view data.
+_READ_ONLY_EXEMPT_PREFIXES = (
+    "/api/v1/platform-owner/",
+    "/api/v1/tenancy/auth/",
+    "/api/v1/ecommerce/storefront/auth/",
+)
 
 # Paths served only from PUBLIC_SCHEMA_URLCONF and the public PostgreSQL schema.
 _PUBLIC_SCHEMA_PATH_PREFIXES = (
@@ -24,6 +35,7 @@ _PUBLIC_SCHEMA_PATH_PREFIXES = (
     "/api/v1/tenancy/password/setup/",
     "/api/v1/tenancy/password/reset/",
     "/api/v1/tenancy/auth/",
+    "/api/v1/tenancy/public/contact/",
     "/api/v1/billing/subscription/success/",
     "/api/v1/billing/subscription/fail/",
     "/api/v1/billing/subscription/cancel/",
@@ -124,3 +136,32 @@ class MobileAwareTenantMainMiddleware(TenantMainMiddleware):
             if domain:
                 return domain
         return super().hostname_from_request(request)
+
+
+class TenantReadOnlyMiddleware:
+    """Block all mutating HTTP requests (POST/PUT/PATCH/DELETE) for read-only tenants."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.method not in _SAFE_HTTP_METHODS:
+            path = getattr(request, "path", "") or ""
+            if not path.startswith(_READ_ONLY_EXEMPT_PREFIXES):
+                tenant = getattr(request, "tenant", None)
+                public_schema = get_public_schema_name()
+                if (
+                    tenant is not None
+                    and getattr(tenant, "schema_name", public_schema) != public_schema
+                    and getattr(tenant, "is_read_only", False)
+                ):
+                    return JsonResponse(
+                        {
+                            "success": False,
+                            "message": "This tenant is currently in read-only mode. Only viewing is allowed.",
+                            "error_code": str(ErrorCode.TENANT_READ_ONLY),
+                            "data": None,
+                        },
+                        status=403,
+                    )
+        return self.get_response(request)

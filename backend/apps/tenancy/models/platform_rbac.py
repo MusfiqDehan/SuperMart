@@ -85,6 +85,20 @@ class Feature(BaseModel):
         default=False,
         help_text="System features cannot be disabled.",
     )
+    is_enabled = models.BooleanField(
+        default=True,
+        help_text="Global availability flag controlled by platform administrators.",
+    )
+    dependencies = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of prerequisite feature keys required by this feature.",
+    )
+    default_config = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Default JSON configuration for this feature.",
+    )
     sort_order = models.IntegerField(default=0)
     scope = models.CharField(
         max_length=20,

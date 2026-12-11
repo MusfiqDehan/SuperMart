@@ -64,14 +64,23 @@ class PlatformAuthService:
 
     @staticmethod
     def refresh(refresh_token: str) -> dict[str, str]:
-        """Rotate the refresh token (old one is blacklisted)."""
+        """Rotate the refresh token (old one is blacklisted) while preserving user_id."""
         refresh = RefreshToken(refresh_token)  # type: ignore[arg-type]
         if not refresh.get("platform_user"):
             raise ValueError("Invalid or expired refresh token.")
-        new_refresh = RefreshToken()
-        new_refresh["platform_user"] = True
-        access = new_refresh.access_token
-        access["platform_user"] = True
+        user_id = refresh.get("user_id")
+        if not user_id:
+            raise ValueError("Invalid or expired refresh token.")
+        with schema_context(get_public_schema_name()):
+            user = User.objects.filter(
+                pk=user_id, tenant__isnull=True, is_active=True, is_deleted=False
+            ).first()
+            if user is None or not PlatformUserRole.objects.filter(user=user).exists():
+                raise ValueError("User account is inactive.")
+            new_refresh = RefreshToken.for_user(user)
+            new_refresh["platform_user"] = True
+            access = new_refresh.access_token
+            access["platform_user"] = True
         try:
             refresh.blacklist()
         except AttributeError:

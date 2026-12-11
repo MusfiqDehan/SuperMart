@@ -12,6 +12,7 @@ from apps.ecommerce.models import (
     Wishlist,
 )
 from apps.ecommerce.serializers import (
+    AdminOrderDetailSerializer,
     AdminOrderSerializer,
     AdminReviewSerializer,
     StorefrontSettingsSerializer,
@@ -24,13 +25,30 @@ from shared.responses.error_codes import ErrorCode
 from shared.tenancy.helpers import scope_queryset_by_branch_access
 
 
-def scope_ecommerce_admin_queryset(queryset, user, branch_field: str):
+def scope_ecommerce_admin_queryset(
+    queryset, user, branch_field: str, *, include_unscoped_storefront: bool = False
+):
     """Restrict an ecommerce admin listing to the caller's branches.
 
-    These views were permission-gated but never branch-scoped, so any user with
-    the relevant feature key read (and could cancel, releasing stock in) orders,
-    carts, reviews and customer accounts belonging to every branch in the tenant.
+    Storefront customer accounts are created with customer.branch=NULL; when
+    include_unscoped_storefront=True, rows with NULL branch are kept visible to
+    authorized ecommerce staff so branch-scoped staff are not blinded.
     """
+    from django.db.models import Q
+    from shared.tenancy.helpers import get_user_branch_scope_ids, is_tenant_admin_user
+
+    if is_tenant_admin_user(user):
+        return queryset
+    scope_ids = get_user_branch_scope_ids(user)
+    if scope_ids is None:
+        return queryset
+    if not scope_ids:
+        return queryset.none()
+    if include_unscoped_storefront:
+        return queryset.filter(
+            Q(**{f"{branch_field}__in": scope_ids})
+            | Q(**{f"{branch_field}__isnull": True})
+        )
     return scope_queryset_by_branch_access(queryset, user, branch_field=branch_field)
 
 
@@ -48,9 +66,30 @@ class AdminStorefrontSettingsView(APIView):
         return success_response(data=StorefrontSettingsSerializer(settings_row).data)
 
     def patch(self, request):
+        from apps.access.services.permissions import user_can
+
         settings_row = get_storefront_settings()
+        data = request.data.copy() if isinstance(request.data, dict) else request.data
+        if isinstance(data, dict):
+            can_rename = user_can(request.user, "custom_store_name", "edit")
+            can_recolor = user_can(request.user, "custom_theme_color", "edit")
+            for cfg_key in ("draft_config", "published_config"):
+                cfg = data.get(cfg_key)
+                if not isinstance(cfg, dict):
+                    continue
+                cleaned_cfg = dict(cfg)
+                if not can_rename:
+                    cleaned_cfg.pop("storeName", None)
+                    cleaned_cfg.pop("store_name", None)
+                if not can_recolor:
+                    cleaned_cfg.pop("primaryColor", None)
+                    cleaned_cfg.pop("primary_color", None)
+                    cleaned_cfg.pop("secondaryColor", None)
+                    cleaned_cfg.pop("secondary_color", None)
+                data[cfg_key] = cleaned_cfg
+
         serializer = StorefrontSettingsSerializer(
-            settings_row, data=request.data, partial=True
+            settings_row, data=data, partial=True
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()
@@ -61,19 +100,54 @@ class AdminEcommerceOrdersView(APIView):
     permission_classes = [HasFeaturePermission.require("ecommerce_orders", "view")]
 
     def get(self, request):
+        from shared.pagination import CursorPagination
+
         qs = scope_ecommerce_admin_queryset(
             EcommerceOrder.objects.all(), request.user, branch_field="branch_id"
-        )
+        ).order_by("-created_at", "-pk")
         status_filter = request.query_params.get("status")
         if status_filter:
             qs = qs.filter(status=status_filter)
-        return list_success_response(
-            items=AdminOrderSerializer(qs[:100], many=True).data
-        )
+        search = (request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(order_number__icontains=search)
+                | Q(email__icontains=search)
+                | Q(phone__icontains=search)
+            )
+        paginator = CursorPagination()
+        paginator.ordering = "-created_at"
+        page = paginator.paginate_queryset(qs, request, view=self)
+        items = AdminOrderSerializer(page if page is not None else qs[:100], many=True).data
+        pagination = paginator.get_pagination_metadata() if page is not None else None
+        return list_success_response(items=items, pagination=pagination)
 
 
 class AdminEcommerceOrderDetailView(APIView):
-    permission_classes = [HasFeaturePermission.require("ecommerce_orders", "edit")]
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [HasFeaturePermission.require("ecommerce_orders", "view")()]
+        return [HasFeaturePermission.require("ecommerce_orders", "edit")()]
+
+    def get(self, request, order_id):
+        order = (
+            scope_ecommerce_admin_queryset(
+                EcommerceOrder.objects.select_related("payment_transaction").prefetch_related(
+                    "lines", "events"
+                ),
+                request.user,
+                branch_field="branch_id",
+            )
+            .filter(pk=order_id)
+            .first()
+        )
+        if order is None:
+            return error_response(
+                message="Order not found.",
+                error_code=str(ErrorCode.NOT_FOUND),
+                http_status=status.HTTP_404_NOT_FOUND,
+            )
+        return success_response(data=AdminOrderDetailSerializer(order).data)
 
     @transaction.atomic
     def patch(self, request, order_id):
@@ -125,10 +199,19 @@ class AdminEcommerceOrderDetailView(APIView):
 
 
 class AdminEcommerceProductsView(APIView):
-    permission_classes = [HasFeaturePermission.require("ecommerce_products", "edit")]
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [HasFeaturePermission.require("ecommerce_products", "view")()]
+        return [HasFeaturePermission.require("ecommerce_products", "edit")()]
 
     def get(self, request):
-        products = Product.objects.filter(is_active=True).order_by("name")[:200]
+        from django.db.models import Q
+
+        qs = Product.objects.filter(is_active=True).order_by("name")
+        search = (request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(Q(name__icontains=search) | Q(sku__icontains=search))
+        products = qs[:200]
         return list_success_response(
             items=[
                 {
@@ -173,6 +256,7 @@ class AdminEcommerceCartsView(APIView):
             Cart.objects.prefetch_related("items"),
             request.user,
             branch_field="account__customer__branch_id",
+            include_unscoped_storefront=True,
         )[:100]
         return list_success_response(
             items=[
@@ -195,6 +279,7 @@ class AdminEcommerceWishlistsView(APIView):
             Wishlist.objects.prefetch_related("items"),
             request.user,
             branch_field="account__customer__branch_id",
+            include_unscoped_storefront=True,
         )[:100]
         return list_success_response(
             items=[
@@ -220,6 +305,7 @@ class AdminEcommerceReviewsView(APIView):
             ProductReview.objects.select_related("product", "account"),
             request.user,
             branch_field="account__customer__branch_id",
+            include_unscoped_storefront=True,
         )[:200]
         return list_success_response(
             items=AdminReviewSerializer(reviews, many=True).data
@@ -231,6 +317,7 @@ class AdminEcommerceReviewsView(APIView):
                 ProductReview.objects.select_related("product", "account"),
                 request.user,
                 branch_field="account__customer__branch_id",
+                include_unscoped_storefront=True,
             )
             .filter(pk=request.data.get("id"))
             .first()
@@ -264,6 +351,7 @@ class AdminEcommerceCustomersView(APIView):
             CustomerAccount.objects.select_related("customer"),
             request.user,
             branch_field="customer__branch_id",
+            include_unscoped_storefront=True,
         )[:200]
         return list_success_response(
             items=[

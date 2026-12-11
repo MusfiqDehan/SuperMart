@@ -7,11 +7,20 @@ from .order import (
     StockReservation,
 )
 from .review import ProductReview
-from .storefront import StorefrontBranch, StorefrontSettings
+from .storefront import (
+    ShippingMethod,
+    StorefrontBranch,
+    StorefrontNavigation,
+    StorefrontPage,
+    StorefrontSettings,
+)
 
 __all__ = [
     "StorefrontSettings",
     "StorefrontBranch",
+    "StorefrontPage",
+    "StorefrontNavigation",
+    "ShippingMethod",
     "CustomerAccount",
     "CustomerSession",
     "CustomerAddress",

@@ -283,6 +283,21 @@ TENANT_REGISTRY: list[RegistryItem] = [
                 "route": "/general-settings",
             },
             {
+                "key": "custom_store_name",
+                "name": "Custom Store Name",
+                "route": "/dashboard/settings",
+            },
+            {
+                "key": "custom_logo",
+                "name": "Custom Store Logo",
+                "route": "/dashboard/settings",
+            },
+            {
+                "key": "custom_theme_color",
+                "name": "Custom Brand & Theme Color",
+                "route": "/dashboard/settings",
+            },
+            {
                 "key": "website_settings",
                 "name": "Website Settings",
                 "route": "/system-settings",
@@ -336,6 +351,9 @@ PACKAGE_GATED_KEYS: frozenset[str] = frozenset(
         "branches",
         "stock_adjustment",
         "stock_transfer",
+        "custom_store_name",
+        "custom_logo",
+        "custom_theme_color",
         "website_settings",
         "storefront",
         "ecommerce_products",
@@ -368,6 +386,10 @@ ROLE_ONLY_KEYS: frozenset[str] = frozenset({"permissions", "general_settings"})
 PERMISSION_KEYS: frozenset[str] = PACKAGE_GATED_KEYS | ROLE_ONLY_KEYS
 
 
+# Core features that cannot be globally disabled without breaking tenant access.
+CORE_LOCKED_FEATURE_KEYS: frozenset[str] = frozenset({"dashboard"})
+
+
 def default_feature_keys() -> list[str]:
     """Return all tenant feature keys from the canonical registry."""
     keys: list[str] = []
@@ -375,6 +397,18 @@ def default_feature_keys() -> list[str]:
         for item in group.get("children", []):
             keys.append(item["key"])
     return keys
+
+
+TENANT_REGISTRY_BY_KEY: dict[str, dict[str, str | None]] = {
+    item["key"]: {
+        "key": item["key"],
+        "name": item["name"],
+        "route": item.get("route"),
+        "group": group.get("group", "General"),
+    }
+    for group in TENANT_REGISTRY
+    for item in group.get("children", [])
+}
 
 
 PLATFORM_REGISTRY: list[RegistryItem] = [

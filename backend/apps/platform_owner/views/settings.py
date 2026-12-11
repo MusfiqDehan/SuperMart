@@ -58,9 +58,103 @@ class PlatformSettingsView(ModelCRUDView):
         # Platform settings are a singleton served at /settings/ with no pk in the
         # URL, so `pk` must be optional here exactly as it is on get(). Requiring it
         # made every PATCH raise TypeError before reaching the handler -> a bare 500.
-        return self._update(None, request, partial=True)
+        response = self._update(None, request, partial=True)
+        if response.status_code < 400:
+            from django.core.cache import cache
+            from apps.tenancy.views.public_resolve import PLATFORM_BRANDING_CACHE_KEY
+
+            cache.delete(PLATFORM_BRANDING_CACHE_KEY)
+        return response
 
     def get_success_message(self, action: str) -> str:
         if action == "update":
             return "Platform settings updated."
         return "Platform settings retrieved."
+
+
+def _invalidate_platform_branding_cache() -> None:
+    from django.core.cache import cache
+    from apps.tenancy.views.public_resolve import PLATFORM_BRANDING_CACHE_KEY
+
+    cache.delete(PLATFORM_BRANDING_CACHE_KEY)
+
+
+class _PlatformSettingsAssetBaseView(ModelCRUDView):
+    """Base upload/delete handler for PlatformSettings singleton brand assets."""
+
+    role: str = "thumbnail"
+    field_name: str = ""
+    response_key: str = ""
+    label: str = "Asset"
+
+    def get_parsers(self):
+        from rest_framework.parsers import MultiPartParser
+
+        return [MultiPartParser()]
+
+    def get_permissions(self):
+        return [IsPlatformFeaturePermission.require("platform.settings", "edit")()]
+
+    def put(self, request: Request, **kwargs: Any) -> Response:
+        return self._upload(request)
+
+    def patch(self, request: Request, **kwargs: Any) -> Response:
+        return self._upload(request)
+
+    def _upload(self, request: Request) -> Response:
+        from shared.responses import error_response, success_response
+        from shared.responses.error_codes import ErrorCode
+        from shared.services.asset_attachment import (
+            AssetAttachmentService,
+            serialize_asset_summary,
+        )
+
+        uploaded = request.FILES.get("file")
+        if not uploaded:
+            return error_response(
+                message="No file provided.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        ps = PlatformSettings.get_solo()
+        rel = AssetAttachmentService.attach_image(
+            file=uploaded,
+            parent=ps,
+            role=self.role,
+            field_name=self.field_name,
+        )
+        _invalidate_platform_branding_cache()
+        return success_response(
+            data={self.response_key: serialize_asset_summary(rel.asset)},
+            message=f"{self.label} updated.",
+        )
+
+    def delete(self, request: Request, **kwargs: Any) -> Response:
+        from shared.responses import success_response
+        from shared.services.asset_attachment import AssetAttachmentService
+
+        ps = PlatformSettings.get_solo()
+        AssetAttachmentService.remove_primary(
+            parent=ps,
+            role=self.role,
+            field_name=self.field_name,
+        )
+        _invalidate_platform_branding_cache()
+        return success_response(
+            data={self.response_key: None},
+            message=f"{self.label} removed.",
+        )
+
+
+class PlatformSettingsFaviconView(_PlatformSettingsAssetBaseView):
+    role = "thumbnail"
+    field_name = "platform_favicon"
+    response_key = "favicon"
+    label = "Platform favicon"
+
+
+class PlatformSettingsSocialCoverView(_PlatformSettingsAssetBaseView):
+    role = "cover"
+    field_name = "platform_social_cover"
+    response_key = "social_cover"
+    label = "Platform social cover"

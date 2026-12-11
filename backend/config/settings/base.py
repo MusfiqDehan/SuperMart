@@ -56,7 +56,9 @@ SHARED_APPS = [
     "apps.tenancy.apps.TenancyConfig",
     "apps.platform_owner.apps.PlatformOwnerConfig",
     "apps.billing.apps.BillingConfig",
+    "apps.notifications.apps.NotificationsConfig",
     "shared.apps.SharedConfig",
+    "channels",
     "django.contrib.contenttypes",
     "django.contrib.auth",
     "django.contrib.admin",
@@ -83,6 +85,7 @@ TENANT_APPS = [
     "apps.billing.apps.BillingConfig",
     "apps.hrm.apps.HrmConfig",
     "apps.ecommerce.apps.EcommerceConfig",
+    "apps.notifications.apps.NotificationsConfig",
 ]
 
 INSTALLED_APPS = list(SHARED_APPS) + [
@@ -107,6 +110,7 @@ SHOW_PUBLIC_IF_NO_TENANT_FOUND = os.environ.get(
 
 MIDDLEWARE = [
     "apps.tenancy.middleware.MobileAwareTenantMainMiddleware",
+    "apps.tenancy.middleware.TenantReadOnlyMiddleware",
     "shared.middleware.timezone.TimezoneMiddleware",
     "shared.middleware.timing.TimingMiddleware",
     "corsheaders.middleware.CorsMiddleware",
@@ -598,3 +602,33 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "INFO"},
 }
+
+# Django Channels (WebSockets over existing Redis)
+_channels_redis_url = (
+    os.environ.get("CHANNELS_REDIS_URL", "").strip()
+    or _redis_cache_url
+    or os.environ.get("CELERY_BROKER_URL", "").strip()
+)
+if _channels_redis_url:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {"hosts": [_channels_redis_url]},
+        }
+    }
+else:
+    CHANNEL_LAYERS = {
+        "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}
+    }
+
+# Web Push (VAPID)
+VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "").strip()
+VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
+VAPID_CLAIMS_EMAIL = os.environ.get(
+    "VAPID_CLAIMS_EMAIL", "mailto:admin@supermart.musfiqdehan.com"
+).strip()
+
+# Traefik verified custom domains dynamic YAML path
+TRAEFIK_CUSTOM_DOMAINS_FILE = os.environ.get(
+    "TRAEFIK_CUSTOM_DOMAINS_FILE", ""
+).strip()

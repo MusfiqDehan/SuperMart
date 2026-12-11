@@ -1,15 +1,20 @@
 from apps.platform_owner.views.auth import (
     PlatformAuthenticationView,
     PlatformChangePasswordView,
+    PlatformLogoutView,
     PlatformMeView,
     PlatformPasswordResetConfirmView,
     PlatformPasswordResetRequestView,
     PlatformPermissionsView,
+    PlatformProfilePictureView,
     PlatformTokenRefreshView,
 )
+from apps.platform_owner.views.dashboard import PlatformDashboardOverviewView
 from apps.platform_owner.views.features import (
+    PlatformFeatureBulkView,
     PlatformFeatureDetailView,
     PlatformFeatureListCreateView,
+    PlatformFeatureUsageView,
 )
 from apps.platform_owner.views.invitation import (
     PlatformInvitationAcceptView,
@@ -17,7 +22,25 @@ from apps.platform_owner.views.invitation import (
     PlatformInvitationRevokeView,
     PlatformInvitationValidateView,
 )
-from apps.platform_owner.views.settings import PlatformSettingsView
+from apps.platform_owner.views.operations import (
+    PlatformAuditLogDetailView,
+    PlatformAuditLogListView,
+    PlatformInquiryDetailView,
+    PlatformInquiryListView,
+    PlatformSubscriptionDetailView,
+    PlatformSubscriptionListView,
+)
+from apps.platform_owner.views.roles import (
+    PlatformModulesCatalogView,
+    PlatformRoleDetailView,
+    PlatformRoleListCreateView,
+    PlatformRolePermissionsView,
+)
+from apps.platform_owner.views.settings import (
+    PlatformSettingsFaviconView,
+    PlatformSettingsSocialCoverView,
+    PlatformSettingsView,
+)
 from apps.platform_owner.views.tenant_invitations import (
     PlatformTenantInvitationAcceptView,
     PlatformTenantInvitationListCreateView,
@@ -26,34 +49,62 @@ from apps.platform_owner.views.tenant_invitations import (
     PlatformTenantInvitationValidateView,
 )
 from apps.platform_owner.views.tenants import (
+    PlatformTenantActivateView,
     PlatformTenantCountsView,
+    PlatformTenantDomainDetailView,
+    PlatformTenantDomainVerifyView,
+    PlatformTenantDomainsView,
     PlatformTenantFeatureOverrideView,
     PlatformTenantListView,
     PlatformTenantLogoView,
+    PlatformTenantReadOnlyView,
+    PlatformTenantSuspendView,
     PlatformTenantUpdateView,
 )
 from apps.platform_owner.views.users import (
     PlatformUserDeactivateView,
     PlatformUserDetailView,
     PlatformUserListView,
+    PlatformUserReactivateView,
     PlatformUserRolesView,
 )
 
 __all__ = [
+    "PlatformAuditLogDetailView",
+    "PlatformAuditLogListView",
     "PlatformAuthenticationView",
     "PlatformChangePasswordView",
+    "PlatformDashboardOverviewView",
+    "PlatformFeatureBulkView",
     "PlatformFeatureDetailView",
     "PlatformFeatureListCreateView",
+    "PlatformFeatureUsageView",
+    "PlatformInquiryDetailView",
+    "PlatformInquiryListView",
     "PlatformInvitationAcceptView",
     "PlatformInvitationListCreateView",
     "PlatformInvitationRevokeView",
     "PlatformInvitationValidateView",
+    "PlatformLogoutView",
     "PlatformMeView",
+    "PlatformModulesCatalogView",
     "PlatformPasswordResetConfirmView",
     "PlatformPasswordResetRequestView",
     "PlatformPermissionsView",
+    "PlatformProfilePictureView",
+    "PlatformRoleDetailView",
+    "PlatformRoleListCreateView",
+    "PlatformRolePermissionsView",
+    "PlatformSettingsFaviconView",
+    "PlatformSettingsSocialCoverView",
     "PlatformSettingsView",
+    "PlatformSubscriptionDetailView",
+    "PlatformSubscriptionListView",
+    "PlatformTenantActivateView",
     "PlatformTenantCountsView",
+    "PlatformTenantDomainDetailView",
+    "PlatformTenantDomainVerifyView",
+    "PlatformTenantDomainsView",
     "PlatformTenantFeatureOverrideView",
     "PlatformTenantInvitationAcceptView",
     "PlatformTenantInvitationListCreateView",
@@ -62,10 +113,13 @@ __all__ = [
     "PlatformTenantInvitationValidateView",
     "PlatformTenantListView",
     "PlatformTenantLogoView",
+    "PlatformTenantReadOnlyView",
+    "PlatformTenantSuspendView",
     "PlatformTenantUpdateView",
     "PlatformTokenRefreshView",
     "PlatformUserDeactivateView",
     "PlatformUserDetailView",
     "PlatformUserListView",
+    "PlatformUserReactivateView",
     "PlatformUserRolesView",
 ]

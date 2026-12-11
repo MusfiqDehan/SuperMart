@@ -190,3 +190,20 @@ class PlatformUserDeactivateView(APIView):
                 http_status=status.HTTP_400_BAD_REQUEST,
             )
         return success_response(data={}, message="User deactivated.")
+
+
+class PlatformUserReactivateView(APIView):
+    permission_classes = [
+        IsPlatformFeaturePermission.require("platform.platform_users", "edit")
+    ]
+
+    def post(self, request, user_id):
+        user = PlatformUserService.get_platform_user(user_id)
+        if user is None:
+            return error_response(
+                message="Platform user not found.",
+                error_code=str(ErrorCode.NOT_FOUND),
+                http_status=status.HTTP_404_NOT_FOUND,
+            )
+        PlatformUserService.reactivate(actor=request.user, user=user)
+        return success_response(data={}, message="User reactivated.")

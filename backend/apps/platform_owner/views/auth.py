@@ -1,4 +1,5 @@
 from rest_framework import status
+from rest_framework.parsers import MultiPartParser
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
@@ -19,8 +20,19 @@ from apps.platform_owner.services.password import PlatformPasswordService
 from apps.tenancy.serializers import ChangePasswordSerializer, UserProfileSerializer
 from apps.tenancy.services import PasswordService, PlatformPermissionService
 from drf_spectacular.utils import OpenApiResponse, extend_schema
+from shared.auth import (
+    clear_platform_auth_cookies,
+    get_platform_refresh_token_from_request,
+    set_platform_auth_cookies,
+)
 from shared.responses import error_response, success_response
 from shared.responses.error_codes import ErrorCode
+from shared.services.asset_attachment import (
+    AssetAttachmentService,
+    USER_PROFILE_PICTURE_FIELD,
+    USER_PROFILE_PICTURE_ROLE,
+    serialize_asset_summary,
+)
 from shared.views.public import PublicAPIView
 
 
@@ -63,7 +75,7 @@ class PlatformAuthenticationView(PublicAPIView):
                 error_code=str(ErrorCode.INVALID_CREDENTIALS),
                 http_status=status.HTTP_401_UNAUTHORIZED,
             )
-        return success_response(
+        response = success_response(
             data={
                 "access": tokens.access,
                 "refresh": tokens.refresh,
@@ -71,6 +83,10 @@ class PlatformAuthenticationView(PublicAPIView):
             },
             message="Login successful.",
         )
+        set_platform_auth_cookies(
+            response, access=tokens.access, refresh=tokens.refresh
+        )
+        return response
 
 
 @public_post_schema(
@@ -89,17 +105,42 @@ class PlatformTokenRefreshView(PublicAPIView):
     throttle_scope = "platform_auth_refresh"
 
     def post(self, request):
-        serializer = PlatformTokenRefreshSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        refresh_token = get_platform_refresh_token_from_request(request)
+        if not refresh_token:
+            return error_response(
+                message="Refresh token is required.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
-            tokens = PlatformAuthService.refresh(serializer.validated_data["refresh"])
+            tokens = PlatformAuthService.refresh(refresh_token)
         except Exception:
             return error_response(
                 message="Invalid or expired refresh token.",
                 error_code=str(ErrorCode.TOKEN_EXPIRED),
                 http_status=status.HTTP_401_UNAUTHORIZED,
             )
-        return success_response(data=tokens, message="Token refreshed.")
+        response = success_response(data=tokens, message="Token refreshed.")
+        set_platform_auth_cookies(
+            response, access=tokens["access"], refresh=tokens["refresh"]
+        )
+        return response
+
+
+class PlatformLogoutView(PublicAPIView):
+    def post(self, request):
+        from rest_framework_simplejwt.exceptions import TokenError
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        refresh_token = get_platform_refresh_token_from_request(request)
+        if refresh_token:
+            try:
+                RefreshToken(refresh_token).blacklist()
+            except TokenError:
+                pass
+        response = success_response(data={}, message="Logged out.")
+        clear_platform_auth_cookies(response)
+        return response
 
 
 @extend_schema(
@@ -123,6 +164,62 @@ class PlatformMeView(APIView):
             data=UserProfileSerializer(request.user).data,
             message="Profile retrieved.",
         )
+
+    def patch(self, request):
+        user = request.user
+        update_fields = []
+        if "full_name" in request.data:
+            user.full_name = str(request.data.get("full_name") or "").strip()[:120]
+            update_fields.append("full_name")
+        if "phone" in request.data:
+            phone = request.data.get("phone")
+            user.phone = str(phone).strip()[:30] if phone else None
+            update_fields.append("phone")
+        if update_fields:
+            update_fields.append("updated_at")
+            user.save(update_fields=update_fields)
+        return success_response(
+            data=UserProfileSerializer(user).data,
+            message="Profile updated.",
+        )
+
+
+class PlatformProfilePictureView(APIView):
+    permission_classes = [IsPlatformUser]
+    parser_classes = [MultiPartParser]
+
+    def put(self, request):
+        return self._upload(request)
+
+    def patch(self, request):
+        return self._upload(request)
+
+    def _upload(self, request):
+        uploaded_file = request.FILES.get("file")
+        if not uploaded_file:
+            return error_response(
+                message="No file provided.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        relation = AssetAttachmentService.attach_image(
+            file=uploaded_file,
+            parent=request.user,
+            role=USER_PROFILE_PICTURE_ROLE,
+            field_name=USER_PROFILE_PICTURE_FIELD,
+        )
+        return success_response(
+            data={"profile_picture": serialize_asset_summary(relation.asset)},
+            message="Profile picture updated.",
+        )
+
+    def delete(self, request):
+        AssetAttachmentService.remove_primary(
+            parent=request.user,
+            role=USER_PROFILE_PICTURE_ROLE,
+            field_name=USER_PROFILE_PICTURE_FIELD,
+        )
+        return success_response(data={}, message="Profile picture removed.")
 
 
 @extend_schema(

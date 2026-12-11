@@ -57,13 +57,20 @@ class TenantAdministrationService:
             allowed_fields = {
                 "status",
                 "is_enabled",
+                "is_read_only",
                 "max_users",
                 "max_branches",
                 "max_roles",
+                "max_staff_per_branch",
                 "plan",
                 "name",
                 "owner_email",
                 "billing_email",
+                "timezone",
+                "locale",
+                "currency",
+                "custom_domain_enabled",
+                "landing_page_enabled",
             }
             update_fields = []
             for field, value in data.items():
@@ -73,6 +80,16 @@ class TenantAdministrationService:
             if update_fields:
                 update_fields.append("updated_at")
                 tenant.save(update_fields=update_fields)
+            return tenant
+
+    @staticmethod
+    def set_tenant_read_only(tenant_id: UUID, is_read_only: bool) -> Tenant | None:
+        with schema_context(get_public_schema_name()):
+            tenant = Tenant.objects.filter(pk=tenant_id).first()
+            if tenant is None:
+                return None
+            tenant.is_read_only = bool(is_read_only)
+            tenant.save(update_fields=["is_read_only", "updated_at"])
             return tenant
 
     @staticmethod
@@ -122,6 +139,28 @@ class TenantAdministrationService:
         return merged, flags
 
     @staticmethod
+    def suspend_tenant(tenant_id: UUID) -> Tenant | None:
+        with schema_context(get_public_schema_name()):
+            tenant = Tenant.objects.filter(pk=tenant_id).first()
+            if tenant is None:
+                return None
+            tenant.status = "suspended"
+            tenant.is_enabled = False
+            tenant.save(update_fields=["status", "is_enabled", "updated_at"])
+            return tenant
+
+    @staticmethod
+    def activate_tenant(tenant_id: UUID) -> Tenant | None:
+        with schema_context(get_public_schema_name()):
+            tenant = Tenant.objects.filter(pk=tenant_id).first()
+            if tenant is None:
+                return None
+            tenant.status = "active"
+            tenant.is_enabled = True
+            tenant.save(update_fields=["status", "is_enabled", "updated_at"])
+            return tenant
+
+    @staticmethod
     def get_tenant_counts() -> dict:
         with schema_context(get_public_schema_name()):
             public = get_public_schema_name()
@@ -129,6 +168,9 @@ class TenantAdministrationService:
             return {
                 "total": base.count(),
                 "active": base.filter(status="active", is_enabled=True).count(),
+                "trial": base.filter(status="trial", is_enabled=True).count(),
+                "suspended": base.filter(status="suspended").count(),
+                "cancelled": base.filter(status="cancelled").count(),
                 "inactive": base.filter(
                     Q(is_enabled=False) | Q(status__in=["suspended", "cancelled"])
                 ).count(),

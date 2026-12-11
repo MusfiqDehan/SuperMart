@@ -10,6 +10,7 @@ class ErrorCode(StrEnum):
 
     TENANT_NOT_FOUND = "TENANT_NOT_FOUND"
     TENANT_SUSPENDED = "TENANT_SUSPENDED"
+    TENANT_READ_ONLY = "TENANT_READ_ONLY"
 
     PRODUCT_NOT_FOUND = "PRODUCT_NOT_FOUND"
     PRODUCT_ALREADY_EXISTS = "PRODUCT_ALREADY_EXISTS"
@@ -39,6 +40,7 @@ DEFAULT_MESSAGES: dict[str, str] = {
     ErrorCode.PERMISSION_DENIED: "You do not have permission to perform this action.",
     ErrorCode.TENANT_NOT_FOUND: "The requested tenant was not found.",
     ErrorCode.TENANT_SUSPENDED: "This tenant account is suspended.",
+    ErrorCode.TENANT_READ_ONLY: "This tenant is currently in read-only mode. Only viewing is allowed.",
     ErrorCode.PRODUCT_NOT_FOUND: "The requested product was not found.",
     ErrorCode.PRODUCT_ALREADY_EXISTS: "A product with these details already exists.",
     ErrorCode.DUPLICATE_RESOURCE: "That value is already in use.",

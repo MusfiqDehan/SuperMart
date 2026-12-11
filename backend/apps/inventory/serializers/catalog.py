@@ -143,6 +143,8 @@ class ProductSerializer(serializers.ModelSerializer):
             "images",
             "variants",
             "is_active",
+            "is_published",
+            "storefront_featured",
             "created_by",
             "created_at",
             "updated_at",

@@ -153,3 +153,19 @@ class TenantUserDeactivateView(APIView):
                 http_status=status.HTTP_400_BAD_REQUEST,
             )
         return success_response(data={}, message="User deactivated.")
+
+
+class TenantUserReactivateView(APIView):
+    permission_classes = [IsRoleAdmin]
+
+    def post(self, request, user_id):
+        user = TenantUserService.get_tenant_user(user_id)
+        if user is None:
+            return error_response(
+                message="Tenant user not found.",
+                error_code=str(ErrorCode.NOT_FOUND),
+                http_status=status.HTTP_404_NOT_FOUND,
+            )
+        assert_actor_can_manage_user(request.user, user)
+        TenantUserService.reactivate(actor=request.user, user=user)
+        return success_response(data={}, message="User reactivated.")

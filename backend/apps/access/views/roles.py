@@ -396,15 +396,23 @@ class MyPermissionsView(APIView):
             }
 
         if schema_name == get_public_schema_name():
+            data = build_payload()
+            data["is_read_only"] = False
             return success_response(
-                data=build_payload(), message="Permissions retrieved."
+                data=data, message="Permissions retrieved."
             )
 
-        payload = get_cached_value(
-            access_me_key(schema_name, user.id),
-            ACCESS_ME_TTL,
-            build_payload,
+        payload = dict(
+            get_cached_value(
+                access_me_key(schema_name, user.id),
+                ACCESS_ME_TTL,
+                build_payload,
+            )
         )
+        # Always overlay live tenant read-only flag so toggling Read-Only in Platform Admin
+        # takes effect immediately without waiting for ACCESS_ME_TTL cache expiry.
+        req_tenant = getattr(request, "tenant", None)
+        payload["is_read_only"] = bool(getattr(req_tenant, "is_read_only", False))
         return success_response(data=payload, message="Permissions retrieved.")
 
 

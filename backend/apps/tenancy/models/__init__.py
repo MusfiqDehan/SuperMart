@@ -8,6 +8,7 @@ from apps.tenancy.models.constants import (
     PERMISSION_LEVEL_VIEW,
 )
 from apps.tenancy.models.email_queue import EmailQueue
+from apps.tenancy.models.inquiry import ContactInquiry
 from apps.tenancy.models.invitation import Invitation
 from apps.tenancy.models.platform_rbac import (
     Feature,
@@ -24,6 +25,7 @@ __all__ = [
     "Domain",
     "User",
     "Invitation",
+    "ContactInquiry",
     "EmailQueue",
     "TenantAuditLog",
     "PlatformRole",

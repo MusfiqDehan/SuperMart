@@ -28,7 +28,14 @@ from apps.ecommerce.services.access import (
     resolved_storefront_layout,
     storefront_is_publicly_available,
 )
-from apps.ecommerce.services.cart import add_item, get_or_create_cart
+from apps.ecommerce.services.cart import (
+    add_item,
+    clear_cart,
+    get_or_create_cart,
+    merge_guest_cart_into_account,
+    remove_item,
+    update_item_quantity,
+)
 from apps.ecommerce.services.catalog import (
     catalog_home_payload,
     published_products,
@@ -80,12 +87,60 @@ class StorefrontConfigView(APIView):
         settings_row = get_storefront_settings()
         tenant = request.tenant
         visibility, order = resolved_storefront_layout(tenant, settings_row)
+        from apps.ecommerce.models import StorefrontNavigation
+        from shared.services.asset_attachment import serialize_asset_summary
+
+        nav_map = {
+            row.location: row.items or []
+            for row in StorefrontNavigation.objects.all()
+        }
+        try:
+            company_logo = serialize_asset_summary(tenant.get_company_logo_asset())
+        except Exception:
+            company_logo = None
+        try:
+            favicon = serialize_asset_summary(settings_row.get_favicon_asset())
+        except Exception:
+            favicon = None
+        try:
+            social_cover = serialize_asset_summary(settings_row.get_social_cover_asset())
+        except Exception:
+            social_cover = None
+
+        preview_mode = (request.query_params.get("preview") or "").lower() == "draft"
+        theme_config = (
+            settings_row.draft_config
+            if preview_mode and request.user and request.user.is_authenticated
+            else settings_row.published_config
+        ) or {}
+
+        eff_primary, eff_secondary = (
+            tenant.get_effective_brand_colors()
+            if hasattr(tenant, "get_effective_brand_colors")
+            else (
+                getattr(tenant, "primary_color", "") or "",
+                getattr(tenant, "secondary_color", "") or "",
+            )
+        )
+
         return success_response(
             data={
                 "name": tenant.name,
                 "slug": tenant.slug,
-                "primary_color": getattr(tenant, "primary_color", "") or "",
-                "secondary_color": getattr(tenant, "secondary_color", "") or "",
+                "active_theme": settings_row.active_theme,
+                "theme_config": theme_config,
+                "company_logo": company_logo,
+                "favicon": favicon,
+                "social_cover": social_cover,
+                "navigation": {
+                    "header": nav_map.get("header", []),
+                    "footer": nav_map.get("footer", []),
+                },
+                "primary_color": eff_primary,
+                "secondary_color": eff_secondary,
+                "uses_platform_branding": bool(
+                    getattr(tenant, "uses_platform_branding", True)
+                ),
                 "guest_checkout_enabled": settings_row.guest_checkout_enabled,
                 "accounts_enabled": settings_row.accounts_enabled,
                 "reviews_enabled": settings_row.reviews_enabled,
@@ -129,6 +184,15 @@ class StorefrontCatalogView(APIView):
         category = request.query_params.get("category")
         if category:
             qs = qs.filter(Q(category_id=category) | Q(category__slug=category))
+        brand = request.query_params.get("brand")
+        if brand:
+            qs = qs.filter(Q(brand_id=brand) | Q(brand__name__iexact=brand))
+        min_price = request.query_params.get("min_price")
+        if min_price:
+            qs = qs.filter(price__gte=min_price)
+        max_price = request.query_params.get("max_price")
+        if max_price:
+            qs = qs.filter(price__lte=max_price)
         featured = request.query_params.get("featured")
         if featured in {"1", "true"}:
             qs = qs.filter(storefront_featured=True)
@@ -139,8 +203,25 @@ class StorefrontCatalogView(APIView):
                 | Q(sku__icontains=search)
                 | Q(description__icontains=search)
             )
-        items = list(qs[:60])
-        return list_success_response(items=[serialize_product(p) for p in items])
+        ordering = (request.query_params.get("ordering") or "").strip()
+        order_map = {
+            "price": ("price", "-pk"),
+            "-price": ("-price", "-pk"),
+            "name": ("name", "-pk"),
+            "-name": ("-name", "-pk"),
+            "newest": ("-created_at", "-pk"),
+        }
+        qs = qs.order_by(*order_map.get(ordering, ("-created_at", "-pk")))
+        from shared.pagination import CursorPagination
+
+        paginator = CursorPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        items = page if page is not None else list(qs[:60])
+        pagination = paginator.get_pagination_metadata() if page is not None else None
+        return list_success_response(
+            items=[serialize_product(p) for p in items],
+            pagination=pagination,
+        )
 
 
 class StorefrontProductView(APIView):
@@ -153,13 +234,17 @@ class StorefrontProductView(APIView):
         if blocked:
             return blocked
         product_id = request.query_params.get("id")
-        if not product_id:
+        slug = request.query_params.get("slug")
+        if not product_id and not slug:
             return error_response(
-                message="Product id is required.",
+                message="Product id or slug is required.",
                 error_code=str(ErrorCode.VALIDATION_ERROR),
                 http_status=400,
             )
-        product = published_products().filter(pk=product_id).first()
+        if product_id:
+            product = published_products().filter(pk=product_id).first()
+        else:
+            product = published_products().filter(slug=slug).first()
         if product is None:
             return error_response(
                 message="Product not found.",
@@ -169,6 +254,11 @@ class StorefrontProductView(APIView):
         reviews = ProductReview.objects.filter(
             product=product, status=ProductReview.STATUS_APPROVED
         )[:8]
+        related_qs = (
+            published_products()
+            .filter(category_id=product.category_id)
+            .exclude(pk=product.pk)[:4]
+        )
         data = serialize_product(product)
         data["reviews"] = [
             {
@@ -179,6 +269,9 @@ class StorefrontProductView(APIView):
                 "verified": r.is_verified_purchase,
             }
             for r in reviews
+        ]
+        data["related_products"] = [
+            serialize_product(rel, include_variants=False) for rel in related_qs
         ]
         return success_response(data=data)
 
@@ -281,6 +374,93 @@ class StorefrontCartView(APIView):
         )
         return _attach_cart_cookie(response, new_cookie)
 
+    def patch(self, request):
+        blocked = _guard_storefront(request)
+        if blocked:
+            return blocked
+        serializer = CartItemWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        product = Product.objects.filter(
+            pk=serializer.validated_data["product_id"]
+        ).first()
+        if product is None:
+            return error_response(
+                message="Product not found.",
+                error_code=str(ErrorCode.PRODUCT_NOT_FOUND),
+                http_status=404,
+            )
+        variant = (
+            ProductVariant.objects.filter(
+                pk=serializer.validated_data["variant_id"]
+            ).first()
+            if serializer.validated_data.get("variant_id")
+            else None
+        )
+        package = (
+            ProductPackage.objects.filter(
+                pk=serializer.validated_data["package_id"]
+            ).first()
+            if serializer.validated_data.get("package_id")
+            else None
+        )
+        cart, new_cookie = self._cart(request)
+        update_item_quantity(
+            cart,
+            product=product,
+            quantity=serializer.validated_data["quantity"],
+            variant=variant,
+            package=package,
+        )
+        settings_row = get_storefront_settings()
+        quote = (
+            quote_cart(cart, branch=settings_row.default_branch)
+            if settings_row.default_branch
+            else {"lines": [], "grand_total": "0"}
+        )
+        response = success_response(
+            data=_with_cart_token(
+                {"cart_id": str(cart.id), "item_count": cart.items.count(), **quote},
+                new_cookie,
+            ),
+            message="Cart updated.",
+        )
+        return _attach_cart_cookie(response, new_cookie)
+
+    def delete(self, request):
+        blocked = _guard_storefront(request)
+        if blocked:
+            return blocked
+        cart, new_cookie = self._cart(request)
+        item_id = request.query_params.get("item_id") or (
+            request.data.get("item_id") if isinstance(request.data, dict) else None
+        )
+        product_id = request.query_params.get("product_id") or (
+            request.data.get("product_id") if isinstance(request.data, dict) else None
+        )
+        variant_id = request.query_params.get("variant_id") or (
+            request.data.get("variant_id") if isinstance(request.data, dict) else None
+        )
+        if item_id or product_id:
+            remove_item(
+                cart, item_id=item_id, product_id=product_id, variant_id=variant_id
+            )
+        else:
+            clear_cart(cart)
+        settings_row = get_storefront_settings()
+        quote = (
+            quote_cart(cart, branch=settings_row.default_branch)
+            if settings_row.default_branch
+            else {"lines": [], "grand_total": "0"}
+        )
+        response = success_response(
+            data=_with_cart_token(
+                {"cart_id": str(cart.id), "item_count": cart.items.count(), **quote},
+                new_cookie,
+            ),
+            message="Cart updated.",
+        )
+        return _attach_cart_cookie(response, new_cookie)
+
 
 class StorefrontCheckoutView(APIView):
     permission_classes = [AllowAny]
@@ -325,6 +505,8 @@ class StorefrontCheckoutView(APIView):
             shipping=data.get("shipping") or {},
             idempotency_key=data["idempotency_key"],
             account=account,
+            coupon_code=data.get("coupon_code") or "",
+            shipping_method_id=data.get("shipping_method_id"),
         )
         payload = {
             "order_id": str(order.id),
@@ -356,9 +538,17 @@ class StorefrontAuthRegisterView(APIView):
         blocked = _guard_storefront(request)
         if blocked:
             return blocked
+        settings_row = get_storefront_settings()
+        if not settings_row.accounts_enabled:
+            return error_response(
+                message="Customer accounts are disabled for this storefront.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=403,
+            )
         email = (request.data.get("email") or "").strip()
         password = request.data.get("password") or ""
         name = request.data.get("name") or ""
+        phone = request.data.get("phone") or ""
         if not email or not password:
             return error_response(
                 message="Email and password are required.",
@@ -366,11 +556,20 @@ class StorefrontAuthRegisterView(APIView):
                 http_status=400,
             )
         try:
-            account = register_customer(email=email, password=password, name=name)
+            account = register_customer(
+                email=email, password=password, name=name, phone=phone
+            )
         except ValueError as exc:
             return error_response(
                 message=str(exc), error_code=str(ErrorCode.DUPLICATE_RESOURCE), http_status=400
             )
+        guest_cookie = get_cart_token_from_request(request)
+        if guest_cookie:
+            guest_cart, created_cookie = get_or_create_cart(
+                account=None, cart_cookie=guest_cookie
+            )
+            if created_cookie is None and guest_cart.items.exists():
+                merge_guest_cart_into_account(guest_cart, account)
         raw = create_customer_session(account, request)
         response = success_response(data={"email": account.email}, message="Account created.")
         set_customer_session_cookie(response, raw, max_age=14 * 24 * 3600)
@@ -386,6 +585,13 @@ class StorefrontAuthLoginView(APIView):
         blocked = _guard_storefront(request)
         if blocked:
             return blocked
+        settings_row = get_storefront_settings()
+        if not settings_row.accounts_enabled:
+            return error_response(
+                message="Customer accounts are disabled for this storefront.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=403,
+            )
         try:
             account = authenticate_customer(
                 email=request.data.get("email") or "",
@@ -397,6 +603,13 @@ class StorefrontAuthLoginView(APIView):
                 error_code=str(ErrorCode.INVALID_CREDENTIALS),
                 http_status=400,
             )
+        guest_cookie = get_cart_token_from_request(request)
+        if guest_cookie:
+            guest_cart, created_cookie = get_or_create_cart(
+                account=None, cart_cookie=guest_cookie
+            )
+            if created_cookie is None and guest_cart.items.exists():
+                merge_guest_cart_into_account(guest_cart, account)
         raw = create_customer_session(account, request)
         response = success_response(data={"email": account.email}, message="Signed in.")
         set_customer_session_cookie(response, raw, max_age=14 * 24 * 3600)
@@ -429,6 +642,34 @@ class StorefrontMeView(APIView):
                 "name": account.customer.name,
                 "phone": account.customer.phone,
             }
+        )
+
+    def patch(self, request):
+        account = get_account_from_request(request)
+        if account is None:
+            return error_response(
+                message="Not signed in.",
+                error_code=str(ErrorCode.AUTHENTICATION_REQUIRED),
+                http_status=401,
+            )
+        customer = account.customer
+        update_fields = []
+        if "name" in request.data:
+            customer.name = str(request.data.get("name") or "").strip()[:255]
+            update_fields.append("name")
+        if "phone" in request.data:
+            customer.phone = str(request.data.get("phone") or "").strip()[:30]
+            update_fields.append("phone")
+        if update_fields:
+            update_fields.append("updated_at")
+            customer.save(update_fields=update_fields)
+        return success_response(
+            data={
+                "email": account.email,
+                "name": customer.name,
+                "phone": customer.phone,
+            },
+            message="Profile updated.",
         )
 
 
@@ -512,6 +753,31 @@ class StorefrontWishlistView(APIView):
         )
         return success_response(data={}, message="Saved to wishlist.")
 
+    def delete(self, request):
+        account = get_account_from_request(request)
+        if account is None:
+            return error_response(
+                message="Not signed in.",
+                error_code=str(ErrorCode.AUTHENTICATION_REQUIRED),
+                http_status=401,
+            )
+        wishlist = Wishlist.objects.filter(account=account).first()
+        if wishlist is None:
+            return success_response(data={}, message="Removed from wishlist.")
+        product_id = request.query_params.get("product_id") or (
+            request.data.get("product_id") if isinstance(request.data, dict) else None
+        )
+        item_id = request.query_params.get("id") or (
+            request.data.get("id") if isinstance(request.data, dict) else None
+        )
+        qs = wishlist.items.all()
+        if item_id:
+            qs = qs.filter(pk=item_id)
+        elif product_id:
+            qs = qs.filter(product_id=product_id)
+        qs.delete()
+        return success_response(data={}, message="Removed from wishlist.")
+
 
 class StorefrontReviewView(APIView):
     permission_classes = [AllowAny]
@@ -522,6 +788,12 @@ class StorefrontReviewView(APIView):
         blocked = _guard_storefront(request)
         if blocked:
             return blocked
+        if not get_storefront_settings().reviews_enabled:
+            return error_response(
+                message="Product reviews are disabled for this storefront.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=403,
+            )
         account = get_account_from_request(request)
         if account is None:
             return error_response(

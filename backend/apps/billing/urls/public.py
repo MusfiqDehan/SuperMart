@@ -8,6 +8,10 @@ from apps.billing.views.catalog import (
     SoftwareProductListCreateView,
 )
 from apps.billing.views.public_catalog import PublicPackageListView
+from apps.billing.views.coupons import (
+    PlatformCouponDetailView,
+    PlatformCouponListCreateView,
+)
 from apps.billing.views.gateways import (
     PaymentGatewayDetailView,
     PaymentGatewayListCreateView,
@@ -52,6 +56,16 @@ urlpatterns = [
         "gateways/<slug:slug>/",
         PaymentGatewayDetailView.as_view(),
         name="gateway-detail",
+    ),
+    path(
+        "platform-coupons/",
+        PlatformCouponListCreateView.as_view(),
+        name="platform-coupon-list",
+    ),
+    path(
+        "platform-coupons/<uuid:pk>/",
+        PlatformCouponDetailView.as_view(),
+        name="platform-coupon-detail",
     ),
     path(
         "subscription/summary/",

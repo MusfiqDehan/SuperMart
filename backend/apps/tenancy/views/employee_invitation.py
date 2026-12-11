@@ -207,7 +207,14 @@ class TenantEmployeeInvitationAcceptView(PublicAPIView):
                 error_code=str(ErrorCode.VALIDATION_ERROR),
                 http_status=status.HTTP_400_BAD_REQUEST,
             )
-        return success_response(
+        from shared.auth import set_auth_cookies
+
+        response = success_response(
             data=result,
             message="Invitation accepted.",
         )
+        if result.get("access") and result.get("refresh"):
+            set_auth_cookies(
+                response, access=result["access"], refresh=result["refresh"]
+            )
+        return response

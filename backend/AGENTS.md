@@ -8,7 +8,9 @@ The cloud VM is provisioned by the environment update script (host tooling + JS 
 
 ### Running the backend stack
 
-- Start everything (Postgres, Redis, Daphne backend, Celery worker + beat):
+The central Docker Compose files live at the **repository root** (`../docker-compose.local.yml`, `../docker-compose.prod.yml`, `../docker-compose.deploy.yml`) and orchestrate Postgres, Redis, Django backend, Celery worker/beat, and the Bun Next.js frontend together.
+
+- From the repository root, start everything:
   `docker compose -f docker-compose.local.yml up -d`
   (add `--build` after changing `Dockerfile`/`requirements.txt`).
 - If the Docker daemon is not running yet in a fresh session, start it once:
