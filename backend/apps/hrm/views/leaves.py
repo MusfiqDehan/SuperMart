@@ -1,9 +1,11 @@
+from decimal import Decimal
+from django.db import transaction
 from rest_framework import status
 from rest_framework.permissions import SAFE_METHODS
 from apps.access.permissions import HasFeaturePermission
 from shared.pagination import CursorPagination
 from shared.responses import success_response, error_response
-from apps.hrm.models import Leave, LeaveBalance
+from apps.hrm.models import Employee, Leave, LeaveBalance
 from apps.hrm.serializers import LeaveSerializer, LeaveBalanceSerializer
 from apps.hrm.views.base import BranchScopedHrmView
 
@@ -37,6 +39,22 @@ class LeaveListCreateView(BranchScopedHrmView):
         }.get(action, "Operation successful.")
 
 
+def _calculate_leave_days(leave: Leave) -> Decimal:
+    raw_days = Decimal((leave.to_date - leave.from_date).days + 1)
+    if raw_days <= 0:
+        return Decimal("0")
+    if leave.from_date == leave.to_date:
+        if leave.from_type == Leave.DAY_TYPE_HALF or leave.to_type == Leave.DAY_TYPE_HALF:
+            return Decimal("0.5")
+        return Decimal("1.0")
+    total = raw_days
+    if leave.from_type == Leave.DAY_TYPE_HALF:
+        total -= Decimal("0.5")
+    if leave.to_type == Leave.DAY_TYPE_HALF:
+        total -= Decimal("0.5")
+    return max(total, Decimal("0.5"))
+
+
 def _approve_leave(view, request, pk):
     leave = view.get_object()
     if leave.status != Leave.STATUS_APPLIED:
@@ -45,8 +63,20 @@ def _approve_leave(view, request, pk):
             error_code="INVALID_STATUS",
             http_status=status.HTTP_400_BAD_REQUEST,
         )
-    leave.status = Leave.STATUS_APPROVED
-    leave.save(update_fields=["status", "updated_at"])
+    approver = Employee.objects.filter(user=request.user).first()
+    days = _calculate_leave_days(leave)
+    with transaction.atomic():
+        leave.status = Leave.STATUS_APPROVED
+        leave.approved_by = approver
+        leave.save(update_fields=["status", "approved_by", "updated_at"])
+        balance, _ = LeaveBalance.objects.get_or_create(
+            employee=leave.employee,
+            leave_type=leave.leave_type,
+            year=leave.from_date.year,
+            defaults={"allocated_days": leave.leave_type.max_days_per_year or 0, "used_days": 0},
+        )
+        balance.used_days = (balance.used_days or Decimal("0")) + days
+        balance.save(update_fields=["used_days", "updated_at"])
     return success_response(
         data=LeaveSerializer(leave).data,
         message="Leave approved successfully.",
@@ -79,8 +109,22 @@ def _cancel_leave(view, request, pk):
             error_code="INVALID_STATUS",
             http_status=status.HTTP_400_BAD_REQUEST,
         )
-    leave.status = Leave.STATUS_CANCELLED
-    leave.save(update_fields=["status", "updated_at"])
+    was_approved = leave.status == Leave.STATUS_APPROVED
+    days = _calculate_leave_days(leave) if was_approved else Decimal("0")
+    with transaction.atomic():
+        leave.status = Leave.STATUS_CANCELLED
+        leave.save(update_fields=["status", "updated_at"])
+        if was_approved:
+            balance = LeaveBalance.objects.filter(
+                employee=leave.employee,
+                leave_type=leave.leave_type,
+                year=leave.from_date.year,
+            ).first()
+            if balance is not None:
+                balance.used_days = max(
+                    Decimal("0"), (balance.used_days or Decimal("0")) - days
+                )
+                balance.save(update_fields=["used_days", "updated_at"])
     return success_response(
         data=LeaveSerializer(leave).data,
         message="Leave cancelled.",
