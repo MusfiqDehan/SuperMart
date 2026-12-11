@@ -5,6 +5,9 @@ from apps.tenancy.theme_colors import normalize_hex_color
 
 
 class PlatformSettingsSerializer(serializers.ModelSerializer):
+    favicon = serializers.SerializerMethodField()
+    social_cover = serializers.SerializerMethodField()
+
     class Meta:
         model = PlatformSettings
         fields = [
@@ -12,12 +15,35 @@ class PlatformSettingsSerializer(serializers.ModelSerializer):
             "default_timezone",
             "default_language",
             "default_currency",
+            "enable_currency_conversion",
+            "usd_to_bdt_rate",
+            "exchange_rates",
             "enable_custom_domains",
             "primary_color",
             "secondary_color",
+            "favicon",
+            "social_cover",
             "updated_at",
         ]
-        read_only_fields = ["id", "updated_at"]
+        read_only_fields = ["id", "favicon", "social_cover", "updated_at"]
+
+    def get_favicon(self, obj):
+        from django.db.utils import ProgrammingError
+        from shared.services.asset_attachment import serialize_asset_summary
+
+        try:
+            return serialize_asset_summary(obj.get_favicon_asset())
+        except ProgrammingError:
+            return None
+
+    def get_social_cover(self, obj):
+        from django.db.utils import ProgrammingError
+        from shared.services.asset_attachment import serialize_asset_summary
+
+        try:
+            return serialize_asset_summary(obj.get_social_cover_asset())
+        except ProgrammingError:
+            return None
 
     def validate_default_timezone(self, value):
         import zoneinfo
