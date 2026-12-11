@@ -44,6 +44,7 @@ ESSENTIAL_FEATURE_KEYS = [
     "barcodes",
     "qrcodes",
     "general_settings",
+    "custom_store_name",
     "stock_adjustment",
     "stock_transfer",
     "low_stocks",
