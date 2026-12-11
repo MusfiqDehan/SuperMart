@@ -1,0 +1,183 @@
+# Central Local Development Stack — SuperMart (Frontend + Backend + Celery + Redis + Postgres)
+# Usage:
+#   docker compose -f docker-compose.local.yml up --build -d
+#   docker compose -f docker-compose.local.yml exec -e DJANGO_SETTINGS_MODULE=config.settings.test backend pytest
+
+name: supermart-local
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    container_name: supermart-frontend-local
+    image: supermart-frontend-local:latest
+    ports:
+      - "3002:3002"
+    environment:
+      NODE_ENV: development
+      PORT: "3002"
+      HOSTNAME: "0.0.0.0"
+      INTERNAL_API_URL: "http://backend:8002"
+      NEXT_PUBLIC_APEX_DOMAINS: "localhost,127.0.0.1"
+      NEXT_PUBLIC_ROOT_DOMAIN: "localhost"
+      NEXT_PUBLIC_WS_HOST: "localhost:8002"
+      NEXT_PUBLIC_APP_NAME: "SuperMart"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules_local:/app/node_modules
+      - frontend_next_cache_local:/app/.next
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 2560m
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: supermart-backend-local
+    image: supermart-backend-local:latest
+    env_file: ./backend/.env.local
+    ports:
+      - "8002:8002"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - backend_media_local:/app/media
+    entrypoint: ["sh", "/app/entrypoint.sh"]
+    environment:
+      SEED_DEMO_TENANT: "true"
+    command:
+      [
+        "sh",
+        "-c",
+        "python manage.py seed_demo_tenant && exec gunicorn config.asgi:application -k config.workers.DjangoUvicornWorker -w 2 -b 0.0.0.0:8002 --reload --access-logfile -",
+      ]
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsS http://127.0.0.1:8002/api/v1/health/ready/ > /dev/null",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 2g
+    restart: unless-stopped
+
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: supermart-celery-worker-local
+    image: supermart-backend-local:latest
+    user: "app"
+    env_file:
+      - ./backend/.env.local
+      - ./backend/.env.local.celery
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    command:
+      [
+        "celery",
+        "-A",
+        "config.celery:app",
+        "worker",
+        "--loglevel=INFO",
+        "--concurrency=2",
+        "--max-tasks-per-child=100",
+      ]
+    mem_limit: 768m
+    volumes:
+      - ./backend:/app
+      - backend_media_local:/app/media
+    restart: unless-stopped
+
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: supermart-celery-beat-local
+    image: supermart-backend-local:latest
+    user: "app"
+    env_file:
+      - ./backend/.env.local
+      - ./backend/.env.local.celery
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    command:
+      [
+        "celery",
+        "-A",
+        "config.celery:app",
+        "beat",
+        "--loglevel=INFO",
+        "--pidfile=/tmp/celerybeat.pid",
+        "--schedule=/tmp/celerybeat-schedule",
+      ]
+    mem_limit: 256m
+    volumes:
+      - ./backend:/app
+      - backend_media_local:/app/media
+    restart: unless-stopped
+
+  redis:
+    image: redis:8.8-alpine
+    container_name: supermart-redis-local
+    env_file: ./backend/.env.local
+    mem_limit: 384m
+    command:
+      - sh
+      - -c
+      - redis-server --save 60 1000 --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass "$$REDIS_PASSWORD"
+    ports:
+      - "6381:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  db:
+    image: postgres:18.4-alpine
+    container_name: supermart-db-local
+    env_file: ./backend/.env.local
+    mem_limit: 1g
+    ports:
+      - "5452:5432"
+    volumes:
+      - postgres_data_local:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  postgres_data_local:
+    name: supermart_backend_postgres_data_local
+  backend_media_local:
+    name: supermart_backend_media_local
+  frontend_node_modules_local:
+    name: supermart_frontend_node_modules_local
+  frontend_next_cache_local:
+    name: supermart_frontend_next_cache_local
