@@ -31,9 +31,19 @@ class EmployeeSalarySerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def validate(self, data):
-        basic = data.get("basic_salary", 0)
-        allowances = data.get("allowances", 0)
-        deductions = data.get("deductions", 0)
+        instance = getattr(self, "instance", None)
+        basic = data.get(
+            "basic_salary",
+            instance.basic_salary if instance is not None else 0,
+        )
+        allowances = data.get(
+            "allowances",
+            instance.allowances if instance is not None else 0,
+        )
+        deductions = data.get(
+            "deductions",
+            instance.deductions if instance is not None else 0,
+        )
         data["gross_salary"] = basic + allowances
         data["net_salary"] = data["gross_salary"] - deductions
         return data
