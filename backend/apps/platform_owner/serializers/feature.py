@@ -17,6 +17,9 @@ class PlatformFeatureSerializer(serializers.ModelSerializer):
             "parent_key",
             "scope",
             "is_system",
+            "is_enabled",
+            "dependencies",
+            "default_config",
             "sort_order",
         ]
         read_only_fields = ["is_system"]
