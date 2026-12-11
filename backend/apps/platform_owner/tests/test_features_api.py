@@ -70,6 +70,50 @@ def test_platform_tenant_feature_overrides_patch(
 
 
 @pytest.mark.django_db
+def test_platform_feature_creation_is_disabled(public_schema, platform_auth_client):
+    response = platform_auth_client.post(
+        "/api/v1/platform-owner/features/",
+        {"key": "dynamic_fake_feature", "name": "Fake"},
+        format="json",
+        HTTP_HOST="localhost",
+    )
+    assert response.status_code == 405
+
+
+@pytest.mark.django_db
+def test_platform_tenant_feature_override_rejects_unknown_and_supports_reset(
+    public_schema, platform_auth_client, tenant
+):
+    bad = platform_auth_client.patch(
+        f"/api/v1/platform-owner/tenants/{tenant.id}/features/",
+        {"features": {"not_a_canonical_feature": True}},
+        format="json",
+        HTTP_HOST="localhost",
+    )
+    assert bad.status_code == 400
+
+    enable_res = platform_auth_client.patch(
+        f"/api/v1/platform-owner/tenants/{tenant.id}/features/",
+        {"features": {"warehouses": False, "payroll": {"enabled": True, "force_enable": True}}},
+        format="json",
+        HTTP_HOST="localhost",
+    )
+    assert enable_res.status_code == 200
+    assert "payroll" in enable_res.data["data"]["effective_features"]
+    assert "warehouses" not in enable_res.data["data"]["effective_features"]
+
+    reset_res = platform_auth_client.patch(
+        f"/api/v1/platform-owner/tenants/{tenant.id}/features/",
+        {"features": {"warehouses": None, "payroll": None}},
+        format="json",
+        HTTP_HOST="localhost",
+    )
+    assert reset_res.status_code == 200
+    assert "warehouses" not in reset_res.data["data"]["overrides"]
+    assert "payroll" not in reset_res.data["data"]["overrides"]
+
+
+@pytest.mark.django_db
 def test_platform_tenant_feature_overrides_not_found(
     public_schema, platform_auth_client
 ):
