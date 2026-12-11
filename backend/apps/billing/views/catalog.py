@@ -219,31 +219,94 @@ class PackageFeaturesView(APIView):
 
     def get(self, request, pk):
         package = get_object_or_404(Package, pk=pk)
-        feature_ids = list(
-            package.package_features.values_list("feature_id", flat=True)
+        rows = list(
+            package.package_features.select_related("feature").values_list(
+                "feature_id", "feature__key"
+            )
         )
+        feature_ids = [str(r[0]) for r in rows]
+        feature_keys = sorted(r[1] for r in rows)
         return success_response(
-            data={"package_id": str(package.id), "feature_ids": feature_ids},
+            data={
+                "package_id": str(package.id),
+                "feature_ids": feature_ids,
+                "feature_keys": feature_keys,
+            },
             message="Package features retrieved.",
         )
 
     def put(self, request, pk):
+        from apps.billing.models import TenantProductSubscription
+        from apps.tenancy.feature_registry import default_feature_keys
+        from apps.tenancy.models import Feature
+        from shared.cache.helpers import (
+            invalidate_public_packages,
+            invalidate_tenant_features,
+        )
+
         package = get_object_or_404(Package, pk=pk)
-        serializer = PackageFeatureBulkSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        wanted = set(serializer.validated_data["feature_ids"])
+        if "feature_keys" in request.data and "feature_ids" not in request.data:
+            raw_keys = request.data.get("feature_keys")
+            if not isinstance(raw_keys, list):
+                return error_response(
+                    message="feature_keys must be a list of feature keys.",
+                    error_code=str(ErrorCode.VALIDATION_ERROR),
+                    http_status=status.HTTP_400_BAD_REQUEST,
+                )
+            features_by_key = {
+                f.key: f.id for f in Feature.objects.filter(key__in=raw_keys)
+            }
+            missing = sorted(set(raw_keys) - set(features_by_key.keys()))
+            if missing:
+                return error_response(
+                    message=f"Unknown feature keys: {', '.join(missing)}",
+                    error_code=str(ErrorCode.VALIDATION_ERROR),
+                    http_status=status.HTTP_400_BAD_REQUEST,
+                )
+            wanted = set(features_by_key.values())
+        else:
+            serializer = PackageFeatureBulkSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            wanted = set(serializer.validated_data["feature_ids"])
+
         with transaction.atomic():
-            existing = {pf.feature_id: pf for pf in package.package_features.all()}
+            all_existing = {
+                pf.feature_id: pf
+                for pf in PackageFeature.all_objects.filter(package=package)
+            }
             for feature_id in wanted:
-                if feature_id not in existing:
+                row = all_existing.get(feature_id)
+                if row is None:
                     PackageFeature.objects.create(
                         package=package, feature_id=feature_id
                     )
-            for feature_id, pf in existing.items():
-                if feature_id not in wanted:
+                elif getattr(row, "is_deleted", False):
+                    row.is_deleted = False
+                    row.deleted_at = None
+                    row.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
+            for feature_id, pf in all_existing.items():
+                if feature_id not in wanted and not getattr(pf, "is_deleted", False):
                     pf.delete()
+
+            # Keep feature_policy honest: if a package previously had policy="all"
+            # and platform admin explicitly restricted its features, downgrade policy
+            # so limits_sync respects the edited PackageFeature set.
+            all_canonical_count = len(default_feature_keys())
+            if getattr(package, "feature_policy", "") == "all" and len(wanted) < all_canonical_count:
+                package.feature_policy = "custom"
+                package.save(update_fields=["feature_policy", "updated_at"])
+
+        invalidate_public_packages()
+        affected_tenant_ids = (
+            TenantProductSubscription.objects.filter(package=package)
+            .values_list("tenant_id", flat=True)
+            .distinct()
+        )
+        for tid in affected_tenant_ids:
+            invalidate_tenant_features(tid)
+
         return success_response(
             data={"feature_count": len(wanted)},
             message="Package features updated.",
-            status_code=status.HTTP_200_OK,
+            http_status=status.HTTP_200_OK,
         )
