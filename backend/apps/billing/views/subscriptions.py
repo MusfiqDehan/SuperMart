@@ -150,6 +150,7 @@ class InitiateSubscriptionChangeView(APIView):
                 billing_cycle=data["billing_cycle"],
                 request=request,
                 software_product_slug=data.get("software_product_slug") or None,
+                coupon_code=data.get("coupon_code") or "",
             )
         except ValueError as exc:
             return error_response(
@@ -345,13 +346,74 @@ class SubscriptionIPNView(_SubscriptionCallbackView):
         return self._process(request, tran_id=tran_id)
 
 
+class _SubscriptionBrowserCallbackView(_SubscriptionCallbackView):
+    authentication_classes = []
+    redirect_status = "failed"
+
+    @staticmethod
+    def _wants_browser_redirect(request) -> bool:
+        accept = (request.META.get("HTTP_ACCEPT") or "").lower()
+        return "text/html" in accept and "application/json" not in accept.split(",")[0]
+
+    @staticmethod
+    def _tenant_billing_redirect_url(tran_id: str, outcome: str) -> str:
+        from urllib.parse import urlencode
+        from django.conf import settings as dj_settings
+        from apps.tenancy.models import Domain
+
+        scheme = getattr(dj_settings, "TENANT_FRONTEND_SCHEME", "http") or "http"
+        port = str(getattr(dj_settings, "TENANT_FRONTEND_PORT", "") or "").strip()
+        base = getattr(dj_settings, "FRONTEND_BASE_URL", "http://localhost:3002").rstrip("/")
+        with schema_context(get_public_schema_name()):
+            inv = (
+                TenantSubscriptionInvoice.objects.filter(tran_id=tran_id)
+                .select_related("tenant")
+                .first()
+            )
+            if inv and inv.tenant:
+                dom = (
+                    Domain.objects.filter(tenant=inv.tenant)
+                    .order_by("-is_primary", "id")
+                    .first()
+                )
+                if dom:
+                    host = dom.domain
+                    if port and port not in ("80", "443") and ":" not in host:
+                        host = f"{host}:{port}"
+                    base = f"{scheme}://{host}"
+        qs = urlencode({"payment": outcome, "tran_id": tran_id})
+        return f"{base}/dashboard/subscription?{qs}"
+
+    def _handle_callback(self, request):
+        from django.http import HttpResponseRedirect
+
+        tran_id = self._get_param(request, "tran_id")
+        resp = self._process(request)
+        if self._wants_browser_redirect(request):
+            outcome = (
+                self.redirect_status
+                if resp.status_code < 400
+                else "failed"
+            )
+            url = self._tenant_billing_redirect_url(tran_id, outcome)
+            redirect = HttpResponseRedirect(url)
+            redirect.status_code = 303
+            return redirect
+        return resp
+
+    def get(self, request):
+        return self._handle_callback(request)
+
+    def post(self, request):
+        return self._handle_callback(request)
+
+
 @extend_schema(
     tags=[PUBLIC_BILLING_TAG],
     summary="Handle successful subscription payment redirect",
     description=(
         "Browser redirect handler for successful subscription payments on the public "
-        "schema. Accepts tran_id as a query parameter and activates the subscription "
-        "when payment succeeded."
+        "schema. Accepts GET or POST from payment gateways and activates the subscription."
     ),
     responses=envelope_responses(
         (status.HTTP_200_OK, "Payment callback processed."),
@@ -360,11 +422,9 @@ class SubscriptionIPNView(_SubscriptionCallbackView):
     ),
     auth=[],
 )
-class SubscriptionSuccessView(_SubscriptionCallbackView):
+class SubscriptionSuccessView(_SubscriptionBrowserCallbackView):
     final_status = TenantSubscriptionInvoice.STATUS_SUCCESS
-
-    def get(self, request):
-        return self._process(request)
+    redirect_status = "success"
 
 
 @extend_schema(
@@ -372,7 +432,7 @@ class SubscriptionSuccessView(_SubscriptionCallbackView):
     summary="Handle failed subscription payment redirect",
     description=(
         "Browser redirect handler for failed subscription payments on the public schema. "
-        "Accepts tran_id as a query parameter and marks the invoice as failed."
+        "Accepts GET or POST and marks the invoice as failed."
     ),
     responses=envelope_responses(
         (status.HTTP_200_OK, "Payment callback processed."),
@@ -381,11 +441,9 @@ class SubscriptionSuccessView(_SubscriptionCallbackView):
     ),
     auth=[],
 )
-class SubscriptionFailView(_SubscriptionCallbackView):
+class SubscriptionFailView(_SubscriptionBrowserCallbackView):
     final_status = TenantSubscriptionInvoice.STATUS_FAILED
-
-    def get(self, request):
-        return self._process(request)
+    redirect_status = "failed"
 
 
 @extend_schema(
@@ -393,8 +451,7 @@ class SubscriptionFailView(_SubscriptionCallbackView):
     summary="Handle cancelled subscription payment redirect",
     description=(
         "Browser redirect handler for cancelled subscription payments on the public "
-        "schema. Accepts tran_id as a query parameter and marks the invoice as "
-        "cancelled."
+        "schema. Accepts GET or POST and marks the invoice as cancelled."
     ),
     responses=envelope_responses(
         (status.HTTP_200_OK, "Payment callback processed."),
@@ -403,8 +460,6 @@ class SubscriptionFailView(_SubscriptionCallbackView):
     ),
     auth=[],
 )
-class SubscriptionCancelView(_SubscriptionCallbackView):
+class SubscriptionCancelView(_SubscriptionBrowserCallbackView):
     final_status = TenantSubscriptionInvoice.STATUS_CANCELLED
-
-    def get(self, request):
-        return self._process(request)
+    redirect_status = "cancelled"
