@@ -41,7 +41,79 @@ def _unit_price(product: Product, variant: ProductVariant | None, package: Produ
     return base
 
 
-def quote_cart(cart: Cart, *, branch: Branch) -> dict:
+def _resolve_coupon_discount(coupon_code: str, subtotal: Decimal) -> tuple[Decimal, str]:
+    code = (coupon_code or "").strip()
+    if not code:
+        return Decimal("0.00"), ""
+    from apps.inventory.models import Coupon
+
+    coupon = (
+        Coupon.objects.select_related("promotion")
+        .filter(code__iexact=code, is_active=True)
+        .first()
+    )
+    if coupon is None:
+        raise DomainAPIException(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            user_message="Invalid or inactive coupon code.",
+            status_code=400,
+        )
+    if coupon.usage_limit and coupon.used_count >= coupon.usage_limit:
+        raise DomainAPIException(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            user_message="Coupon usage limit has been reached.",
+            status_code=400,
+        )
+    promo = coupon.promotion
+    now = timezone.now()
+    if not promo.is_active:
+        raise DomainAPIException(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            user_message="Coupon promotion is no longer active.",
+            status_code=400,
+        )
+    if promo.valid_from and now < promo.valid_from:
+        raise DomainAPIException(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            user_message="Coupon is not valid yet.",
+            status_code=400,
+        )
+    if promo.valid_to and now > promo.valid_to:
+        raise DomainAPIException(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            user_message="Coupon has expired.",
+            status_code=400,
+        )
+    if promo.promotion_type == "percentage":
+        disc = (subtotal * Decimal(promo.discount_value) / Decimal("100")).quantize(
+            Decimal("0.01")
+        )
+    else:
+        disc = Decimal(promo.discount_value).quantize(Decimal("0.01"))
+    return min(subtotal, max(Decimal("0.00"), disc)), coupon.code
+
+
+def _resolve_delivery_fee(
+    subtotal: Decimal, *, settings_row, shipping_method_id=None
+) -> tuple[Decimal, str]:
+    from apps.ecommerce.models import ShippingMethod
+
+    if shipping_method_id:
+        sm = ShippingMethod.objects.filter(pk=shipping_method_id, is_active=True).first()
+        if sm is not None:
+            if sm.free_above is not None and subtotal >= sm.free_above:
+                return Decimal("0.00"), sm.name
+            return Decimal(sm.price).quantize(Decimal("0.01")), sm.name
+    return Decimal(settings_row.flat_delivery_fee).quantize(Decimal("0.01")), "Standard Delivery"
+
+
+def quote_cart(
+    cart: Cart,
+    *,
+    branch: Branch,
+    coupon_code: str = "",
+    shipping_method_id=None,
+) -> dict:
     settings_row = get_storefront_settings()
     tax_rate = _effective_tax_rate(branch) or Decimal("0")
     config = POSConfig.objects.first()
@@ -54,23 +126,34 @@ def quote_cart(cart: Cart, *, branch: Branch) -> dict:
         subtotal += line_total
         lines.append(
             {
+                "id": str(item.id),
                 "product_id": str(item.product_id),
+                "variant_id": str(item.variant_id) if item.variant_id else None,
                 "name": item.product.name,
-                "sku": item.product.sku,
+                "slug": item.product.slug,
+                "sku": item.variant.sku if item.variant else item.product.sku,
+                "image": (item.product.images[0] if item.product.images else ""),
                 "quantity": str(item.quantity),
                 "unit_price": str(unit),
                 "line_total": str(line_total),
             }
         )
-    tax_total = (subtotal * tax_rate).quantize(Decimal("0.01")) if tax_rate else Decimal("0")
-    delivery = Decimal(settings_row.flat_delivery_fee)
-    grand = subtotal + tax_total + delivery
+    discount_total, applied_code = _resolve_coupon_discount(coupon_code, subtotal)
+    taxable = max(Decimal("0.00"), subtotal - discount_total)
+    tax_total = (taxable * tax_rate).quantize(Decimal("0.01")) if tax_rate else Decimal("0")
+    delivery, shipping_name = _resolve_delivery_fee(
+        subtotal, settings_row=settings_row, shipping_method_id=shipping_method_id
+    )
+    grand = taxable + tax_total + delivery
     return {
         "currency": currency,
         "lines": lines,
         "subtotal": str(subtotal),
+        "discount_total": str(discount_total),
+        "coupon_code": applied_code,
         "tax_total": str(tax_total),
         "delivery_fee": str(delivery),
+        "shipping_method_name": shipping_name,
         "grand_total": str(grand),
         "tax_rate": str(tax_rate),
     }
@@ -118,6 +201,8 @@ def place_order(
     idempotency_key: str,
     account=None,
     customer=None,
+    coupon_code: str = "",
+    shipping_method_id=None,
 ) -> tuple[EcommerceOrder, str]:
     existing = EcommerceOrder.objects.filter(idempotency_key=idempotency_key).first()
     if existing is not None:
@@ -143,7 +228,12 @@ def place_order(
             status_code=400,
         )
 
-    quote = quote_cart(cart, branch=branch)
+    quote = quote_cart(
+        cart,
+        branch=branch,
+        coupon_code=coupon_code,
+        shipping_method_id=shipping_method_id,
+    )
     items = list(cart.items.select_related("product", "variant", "product_package"))
     locked = _lock_stock_levels(branch, items)
     guest_raw = mint_secret() if account is None else ""
@@ -165,6 +255,9 @@ def place_order(
         payment_method=payment_method,
         currency=quote["currency"],
         subtotal=quote["subtotal"],
+        discount_total=quote["discount_total"],
+        coupon_code=quote["coupon_code"],
+        shipping_method_name=quote["shipping_method_name"],
         tax_total=quote["tax_total"],
         delivery_fee=quote["delivery_fee"],
         grand_total=quote["grand_total"],
