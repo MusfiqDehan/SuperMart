@@ -77,7 +77,18 @@ class TenantUserListView(ModelCRUDView):
     permission_classes = [CanViewTenantUsers]
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        include_inactive = (
+            str(self.request.query_params.get("include_inactive") or "").lower()
+            in {"1", "true", "yes"}
+        )
+        queryset = TenantUserService.queryset(include_inactive=include_inactive)
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            from django.db.models import Q
+
+            queryset = queryset.filter(
+                Q(full_name__icontains=search) | Q(email__icontains=search)
+            )
         return scope_users_by_branch_access(
             queryset,
             self.request.user,
