@@ -15,11 +15,12 @@ User = get_user_model()
 
 class TenantUserService:
     @staticmethod
-    def queryset():
+    def queryset(*, include_inactive: bool = False):
         user_ids = UserRole.objects.values_list("user_id", flat=True).distinct()
-        return User.objects.filter(is_active=True, id__in=user_ids).order_by(
-            "full_name", "email"
-        )
+        qs = User.objects.filter(id__in=user_ids)
+        if not include_inactive:
+            qs = qs.filter(is_active=True)
+        return qs.order_by("full_name", "email")
 
     @staticmethod
     def get_tenant_user(user_id):
@@ -153,6 +154,13 @@ class TenantUserService:
             raise ValueError("Cannot deactivate the last active tenant admin.")
 
         user.is_active = False
+        user.save(update_fields=["is_active", "updated_at"])
+        invalidate_user_permissions(connection.schema_name, user.id)
+
+    @classmethod
+    def reactivate(cls, *, actor, user) -> None:
+        del actor
+        user.is_active = True
         user.save(update_fields=["is_active", "updated_at"])
         invalidate_user_permissions(connection.schema_name, user.id)
 
