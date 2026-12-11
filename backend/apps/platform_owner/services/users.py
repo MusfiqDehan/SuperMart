@@ -92,6 +92,12 @@ class PlatformUserService:
         user.is_active = False
         user.save(update_fields=["is_active", "updated_at"])
 
+    @classmethod
+    def reactivate(cls, *, actor, user) -> None:
+        del actor
+        user.is_active = True
+        user.save(update_fields=["is_active", "updated_at"])
+
     @staticmethod
     def serialize_user(user) -> dict:
         roles = list(
