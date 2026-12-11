@@ -10,6 +10,30 @@ from apps.ecommerce.views.admin import (
     AdminEcommerceWishlistsView,
     AdminStorefrontSettingsView,
 )
+from apps.ecommerce.views.builder import (
+    AdminOrderInvoicePdfView,
+    AdminShippingMethodDetailView,
+    AdminShippingMethodListCreateView,
+    AdminStorefrontFaviconView,
+    AdminStorefrontSocialCoverView,
+    AdminStorefrontMediaUploadView,
+    AdminStorefrontNavigationView,
+    AdminStorefrontPageDetailView,
+    AdminStorefrontPageListCreateView,
+    AdminStorefrontPublishView,
+    AdminStorefrontResetDraftView,
+    StorefrontAddressDetailView,
+    StorefrontAddressListCreateView,
+    StorefrontCartCouponView,
+    StorefrontCartSyncView,
+    StorefrontOrderInvoicePdfView,
+    StorefrontPagePublicView,
+    StorefrontPasswordChangeView,
+    StorefrontPasswordResetConfirmView,
+    StorefrontPasswordResetRequestView,
+    StorefrontShippingMethodsPublicView,
+    StorefrontThemesView,
+)
 from apps.ecommerce.views.storefront import (
     StorefrontAuthLoginView,
     StorefrontAuthLogoutView,
@@ -30,6 +54,7 @@ from apps.ecommerce.views.storefront import (
 
 urlpatterns = [
     path("storefront/config/", StorefrontConfigView.as_view(), name="storefront-config"),
+    path("storefront/themes/", StorefrontThemesView.as_view(), name="storefront-themes"),
     path("storefront/home/", StorefrontHomeView.as_view(), name="storefront-home"),
     path("storefront/catalog/", StorefrontCatalogView.as_view(), name="storefront-catalog"),
     path("storefront/product/", StorefrontProductView.as_view(), name="storefront-product"),
@@ -38,7 +63,27 @@ urlpatterns = [
         StorefrontCategoryView.as_view(),
         name="storefront-categories",
     ),
+    path(
+        "storefront/pages/<slug:slug>/",
+        StorefrontPagePublicView.as_view(),
+        name="storefront-page-detail",
+    ),
+    path(
+        "storefront/shipping-methods/",
+        StorefrontShippingMethodsPublicView.as_view(),
+        name="storefront-shipping-methods",
+    ),
     path("storefront/cart/", StorefrontCartView.as_view(), name="storefront-cart"),
+    path(
+        "storefront/cart/coupon/",
+        StorefrontCartCouponView.as_view(),
+        name="storefront-cart-coupon",
+    ),
+    path(
+        "storefront/cart/sync/",
+        StorefrontCartSyncView.as_view(),
+        name="storefront-cart-sync",
+    ),
     path(
         "storefront/checkout/",
         StorefrontCheckoutView.as_view(),
@@ -59,9 +104,39 @@ urlpatterns = [
         StorefrontAuthLogoutView.as_view(),
         name="storefront-logout",
     ),
+    path(
+        "storefront/password/change/",
+        StorefrontPasswordChangeView.as_view(),
+        name="storefront-password-change",
+    ),
+    path(
+        "storefront/password/reset/request/",
+        StorefrontPasswordResetRequestView.as_view(),
+        name="storefront-password-reset-request",
+    ),
+    path(
+        "storefront/password/reset/confirm/",
+        StorefrontPasswordResetConfirmView.as_view(),
+        name="storefront-password-reset-confirm",
+    ),
     path("storefront/me/", StorefrontMeView.as_view(), name="storefront-me"),
+    path(
+        "storefront/addresses/",
+        StorefrontAddressListCreateView.as_view(),
+        name="storefront-addresses",
+    ),
+    path(
+        "storefront/addresses/<uuid:pk>/",
+        StorefrontAddressDetailView.as_view(),
+        name="storefront-address-detail",
+    ),
     path("storefront/orders/", StorefrontOrdersView.as_view(), name="storefront-orders"),
     path("storefront/order/", StorefrontOrderLookupView.as_view(), name="storefront-order"),
+    path(
+        "storefront/order/<uuid:order_id>/invoice/pdf/",
+        StorefrontOrderInvoicePdfView.as_view(),
+        name="storefront-order-invoice-pdf",
+    ),
     path(
         "storefront/wishlist/",
         StorefrontWishlistView.as_view(),
@@ -72,6 +147,56 @@ urlpatterns = [
         "admin/storefront/",
         AdminStorefrontSettingsView.as_view(),
         name="admin-storefront-settings",
+    ),
+    path(
+        "admin/storefront/publish/",
+        AdminStorefrontPublishView.as_view(),
+        name="admin-storefront-publish",
+    ),
+    path(
+        "admin/storefront/reset-draft/",
+        AdminStorefrontResetDraftView.as_view(),
+        name="admin-storefront-reset-draft",
+    ),
+    path(
+        "admin/storefront/favicon/",
+        AdminStorefrontFaviconView.as_view(),
+        name="admin-storefront-favicon",
+    ),
+    path(
+        "admin/storefront/social-cover/",
+        AdminStorefrontSocialCoverView.as_view(),
+        name="admin-storefront-social-cover",
+    ),
+    path(
+        "admin/storefront/media/",
+        AdminStorefrontMediaUploadView.as_view(),
+        name="admin-storefront-media",
+    ),
+    path(
+        "admin/pages/",
+        AdminStorefrontPageListCreateView.as_view(),
+        name="admin-storefront-pages",
+    ),
+    path(
+        "admin/pages/<uuid:pk>/",
+        AdminStorefrontPageDetailView.as_view(),
+        name="admin-storefront-page-detail",
+    ),
+    path(
+        "admin/navigation/",
+        AdminStorefrontNavigationView.as_view(),
+        name="admin-storefront-navigation",
+    ),
+    path(
+        "admin/shipping-methods/",
+        AdminShippingMethodListCreateView.as_view(),
+        name="admin-shipping-methods",
+    ),
+    path(
+        "admin/shipping-methods/<uuid:pk>/",
+        AdminShippingMethodDetailView.as_view(),
+        name="admin-shipping-method-detail",
     ),
     path(
         "admin/products/",
@@ -87,6 +212,11 @@ urlpatterns = [
         "admin/orders/<uuid:order_id>/",
         AdminEcommerceOrderDetailView.as_view(),
         name="admin-ecommerce-order-detail",
+    ),
+    path(
+        "admin/orders/<uuid:order_id>/invoice/pdf/",
+        AdminOrderInvoicePdfView.as_view(),
+        name="admin-ecommerce-order-invoice-pdf",
     ),
     path(
         "admin/customers/",
