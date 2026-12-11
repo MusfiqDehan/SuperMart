@@ -6,6 +6,11 @@ from apps.tenancy.views import (
     PasswordResetConfirmView,
     PasswordResetRequestView,
     PasswordSetupView,
+    PublicContactInquiryView,
+    PublicPlatformBrandingView,
+    PublicSubdomainCheckView,
+    PublicTenantResolveView,
+    TenantAuthHandoffExchangeView,
     TenantAuthenticationView,
     TenantEmployeeInvitationAcceptView,
     TenantEmployeeInvitationValidateView,
@@ -16,8 +21,21 @@ from apps.tenancy.views import (
 app_name = "tenancy"
 
 urlpatterns = [
+    path("public/resolve/", PublicTenantResolveView.as_view(), name="public-resolve"),
+    path("public/branding/", PublicPlatformBrandingView.as_view(), name="public-branding"),
+    path(
+        "public/check-subdomain/",
+        PublicSubdomainCheckView.as_view(),
+        name="public-check-subdomain",
+    ),
+    path("public/contact/", PublicContactInquiryView.as_view(), name="public-contact"),
     path("register/", TenantSelfRegistrationView.as_view(), name="tenant-register"),
     path("auth/login/", TenantAuthenticationView.as_view(), name="tenant-auth-login"),
+    path(
+        "auth/handoff/exchange/",
+        TenantAuthHandoffExchangeView.as_view(),
+        name="tenant-auth-handoff-exchange",
+    ),
     path("auth/refresh/", TokenRefreshView.as_view(), name="tenant-auth-refresh"),
     path("auth/logout/", LogoutView.as_view(), name="tenant-auth-logout"),
     path(
