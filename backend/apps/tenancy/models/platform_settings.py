@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db import models
 
 from apps.tenancy.theme_colors import (
@@ -26,6 +28,21 @@ class PlatformSettings(UUIDPrimaryKeyMixin, models.Model):
         default="USD",
         help_text="Default currency code.",
     )
+    enable_currency_conversion = models.BooleanField(
+        default=False,
+        help_text="When True, converts gateway payment amounts using configured exchange rates.",
+    )
+    usd_to_bdt_rate = models.DecimalField(
+        max_digits=12,
+        decimal_places=4,
+        default=Decimal("120.0000"),
+        help_text="Conversion rate from USD to BDT.",
+    )
+    exchange_rates = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Optional custom FX rates keyed as 'FROM_TO' -> numeric rate.",
+    )
     enable_custom_domains = models.BooleanField(
         default=False,
         help_text="Global master switch for tenant custom domains.",
@@ -50,6 +67,20 @@ class PlatformSettings(UUIDPrimaryKeyMixin, models.Model):
 
     def __str__(self) -> str:
         return f"Platform Settings (tz={self.default_timezone}, lang={self.default_language})"
+
+    def get_favicon_asset(self):
+        from shared.services.asset_attachment import AssetAttachmentService
+
+        return AssetAttachmentService.get_primary_asset(
+            parent=self, role="thumbnail", field_name="platform_favicon"
+        )
+
+    def get_social_cover_asset(self):
+        from shared.services.asset_attachment import AssetAttachmentService
+
+        return AssetAttachmentService.get_primary_asset(
+            parent=self, role="cover", field_name="platform_social_cover"
+        )
 
     @classmethod
     def get_solo(cls):
