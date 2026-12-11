@@ -2,8 +2,21 @@ from apps.tenancy.views.auth import (
     ChangePasswordView,
     LogoutView,
     MeView,
+    TenantAuthHandoffExchangeView,
     TenantAuthenticationView,
     TokenRefreshView,
+)
+from apps.tenancy.views.domains import (
+    TenantDomainDeleteView,
+    TenantDomainListCreateView,
+    TenantDomainSetPrimaryView,
+    TenantDomainVerifyView,
+)
+from apps.tenancy.views.public_resolve import (
+    PublicContactInquiryView,
+    PublicPlatformBrandingView,
+    PublicSubdomainCheckView,
+    PublicTenantResolveView,
 )
 from apps.tenancy.views.password import (
     InvitationValidationView,
@@ -29,6 +42,7 @@ from apps.tenancy.views.employee_invitation import (
 from apps.tenancy.views.tenant_user_management import (
     TenantUserDeactivateView,
     TenantUserDetailView,
+    TenantUserReactivateView,
     TenantUserRolesView,
 )
 
@@ -44,9 +58,18 @@ __all__ = [
     "PasswordResetRequestView",
     "PasswordSetupView",
     "ProfilePictureView",
+    "PublicContactInquiryView",
+    "PublicPlatformBrandingView",
+    "PublicSubdomainCheckView",
     "PublicTenantLandingView",
+    "PublicTenantResolveView",
+    "TenantAuthHandoffExchangeView",
     "TenantBrandingView",
     "TenantCompanyLogoView",
+    "TenantDomainDeleteView",
+    "TenantDomainListCreateView",
+    "TenantDomainSetPrimaryView",
+    "TenantDomainVerifyView",
     "TenantLandingHeroView",
     "TenantLandingSettingsView",
     "TenantEmployeeInvitationAcceptView",
@@ -58,6 +81,7 @@ __all__ = [
     "TenantUserDeactivateView",
     "TenantUserDetailView",
     "TenantUserListView",
+    "TenantUserReactivateView",
     "TenantUserRolesView",
     "TokenRefreshView",
 ]
