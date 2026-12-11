@@ -382,7 +382,7 @@ class POSReceiptPrinterDeviceListCreateView(ModelCRUDView):
             return qs.filter(branch_id=branch_id)
         return qs
 
-    def list(self, request, *args, **kwargs):
+    def _list(self, request):
         branch_id = request.query_params.get("branch", "").strip()
         if not branch_id:
             return error_response(
@@ -393,9 +393,9 @@ class POSReceiptPrinterDeviceListCreateView(ModelCRUDView):
         denied = _branch_access_response(request.user, branch_id)
         if denied is not None:
             return denied
-        return super().list(request, *args, **kwargs)
+        return super()._list(request)
 
-    def create(self, request, *args, **kwargs):
+    def _create(self, request):
         branch_id = request.data.get("branch") or request.query_params.get("branch")
         if not branch_id:
             return error_response(
@@ -413,7 +413,7 @@ class POSReceiptPrinterDeviceListCreateView(ModelCRUDView):
                 error_code=str(ErrorCode.NOT_FOUND),
                 http_status=status.HTTP_404_NOT_FOUND,
             )
-        return super().create(request, *args, **kwargs)
+        return super()._create(request)
 
 
 @document_crud_view(
@@ -436,7 +436,7 @@ class POSReceiptPrinterDeviceListCreateView(ModelCRUDView):
 )
 class POSReceiptPrinterDeviceDetailView(POSReceiptPrinterDeviceListCreateView):
     def get_permissions(self):
-        if self.request.method in ("PATCH", "DELETE"):
+        if self.request.method in ("PUT", "PATCH", "DELETE"):
             return [HasFeaturePermission.require("pos", "edit")()]
         return super().get_permissions()
 
