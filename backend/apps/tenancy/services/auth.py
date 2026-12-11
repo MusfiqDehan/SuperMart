@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass
 from typing import Any
 
@@ -7,13 +8,19 @@ from django.contrib.auth import get_user_model
 from apps.tenancy.models import User as TenancyUser
 from django.core.cache import cache
 from django.utils import timezone
-from django_tenants.utils import schema_context
+from django_tenants.utils import get_public_schema_name, schema_context
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.tenancy.models import Domain, Tenant
 from apps.tenancy.services.registration import full_domain_for_subdomain
 
 User = get_user_model()
+
+HANDOFF_TTL_SECONDS = 45
+
+
+def _handoff_cache_key(code: str) -> str:
+    return f"supermart:auth_handoff:{code}"
 
 
 @dataclass
@@ -95,19 +102,89 @@ class AuthService:
         )
 
     @staticmethod
+    def create_handoff_code(
+        *, user_id: str, tenant_schema: str, domain: str
+    ) -> str:
+        """Mint a single-use short-lived code for apex-to-subdomain login handoff."""
+        code = secrets.token_urlsafe(32)
+        cache.set(
+            _handoff_cache_key(code),
+            {
+                "user_id": str(user_id),
+                "tenant_schema": tenant_schema,
+                "domain": domain,
+            },
+            timeout=HANDOFF_TTL_SECONDS,
+        )
+        return code
+
+    @staticmethod
+    def exchange_handoff_code(code: str) -> AuthTokens:
+        """Consume a single-use handoff code and issue a fresh token pair."""
+        if not code:
+            raise ValueError("Invalid or expired handoff code.")
+        key = _handoff_cache_key(code.strip())
+        payload = cache.get(key)
+        cache.delete(key)
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid or expired handoff code.")
+        tenant_schema = payload.get("tenant_schema") or ""
+        user_id = payload.get("user_id") or ""
+        domain_name = payload.get("domain") or ""
+        with schema_context(get_public_schema_name()):
+            tenant = Tenant.objects.filter(schema_name=tenant_schema).first()
+            if tenant is None or not tenant.allows_user_entry():
+                raise PermissionError("Tenant workspace is suspended.")
+        with schema_context(tenant_schema):
+            user = User.objects.filter(
+                pk=user_id, is_active=True, is_deleted=False
+            ).first()
+            if user is None:
+                raise ValueError("User account is inactive.")
+            tokens = AuthService.tokens_for_tenant_user(
+                user=user, tenant=tenant, domain=domain_name
+            )
+        return AuthTokens(
+            access=tokens["access"],
+            refresh=tokens["refresh"],
+            tenant=tenant,
+            domain=domain_name,
+            user=user,
+        )
+
+    @staticmethod
     def refresh(refresh_token: str) -> dict[str, str]:
         """Rotate the refresh token: blacklist the old one, mint a new pair.
 
-        Callers must persist the returned ``refresh`` — the previous token is
-        blacklisted and can never be used again (BLACKLIST_AFTER_ROTATION).
+        Preserves ``user_id`` and tenant claims and verifies the tenant still
+        allows user entry before issuing new credentials.
         """
         refresh = RefreshToken(refresh_token)  # type: ignore[arg-type]
+        user_id = refresh.get("user_id")
+        if not user_id:
+            raise ValueError("Invalid or expired refresh token.")
         claims = {
             claim: refresh[claim]
             for claim in ("tenant_schema", "tenant_name", "tenant_domain")
             if claim in refresh
         }
-        new_refresh = RefreshToken()
+        tenant_schema = claims.get("tenant_schema")
+        if tenant_schema and tenant_schema != get_public_schema_name():
+            with schema_context(get_public_schema_name()):
+                tenant = Tenant.objects.filter(schema_name=tenant_schema).first()
+                if tenant is None or not tenant.allows_user_entry():
+                    raise PermissionError("Tenant workspace is suspended.")
+            with schema_context(tenant_schema):
+                user = User.objects.filter(
+                    pk=user_id, is_active=True, is_deleted=False
+                ).first()
+                if user is None:
+                    raise ValueError("User account is inactive.")
+                new_refresh = RefreshToken.for_user(user)
+        else:
+            new_refresh = RefreshToken()
+            new_refresh["user_id"] = user_id
+
         for claim, value in claims.items():
             new_refresh[claim] = value
         access = new_refresh.access_token
