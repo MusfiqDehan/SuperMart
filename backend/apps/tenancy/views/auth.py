@@ -82,13 +82,15 @@ class TenantAuthenticationView(PublicAPIView):
             target_id=tokens.user.id,
             metadata={"email": payload["email"], "domain": tokens.domain},
         )
+        eff_primary, eff_secondary = tokens.tenant.get_effective_brand_colors()
         tenant_payload = {
             "id": str(tokens.tenant.id),
             "name": tokens.tenant.name,
             "schema_name": tokens.tenant.schema_name,
             "domain": tokens.domain,
-            "primary_color": tokens.tenant.primary_color,
-            "secondary_color": tokens.tenant.secondary_color,
+            "primary_color": eff_primary,
+            "secondary_color": eff_secondary,
+            "uses_platform_branding": bool(tokens.tenant.uses_platform_branding),
         }
         try:
             company_logo = serialize_asset_summary(
@@ -98,16 +100,60 @@ class TenantAuthenticationView(PublicAPIView):
             company_logo = None
         if company_logo is not None:
             tenant_payload["company_logo"] = company_logo
+        handoff_code = AuthService.create_handoff_code(
+            user_id=str(tokens.user.id),
+            tenant_schema=tokens.tenant.schema_name,
+            domain=tokens.domain,
+        )
         response = success_response(
             data={
                 "access": tokens.access,
                 "refresh": tokens.refresh,
+                "handoff_code": handoff_code,
                 "tenant": tenant_payload,
             },
             message="Login successful.",
         )
         # Browser clients keep tokens in httpOnly cookies; the body copy stays
         # for non-browser clients (desktop app).
+        set_auth_cookies(response, access=tokens.access, refresh=tokens.refresh)
+        return response
+
+
+class TenantAuthHandoffExchangeView(PublicAPIView):
+    """Consume a single-use apex login handoff code and set tenant httpOnly cookies."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "tenant_auth"
+
+    def post(self, request):
+        code = str(request.data.get("code") or "").strip()
+        try:
+            tokens = AuthService.exchange_handoff_code(code)
+        except PermissionError as exc:
+            return error_response(
+                message=str(exc),
+                error_code=str(ErrorCode.TENANT_SUSPENDED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        except ValueError as exc:
+            return error_response(
+                message=str(exc),
+                error_code=str(ErrorCode.INVALID_CREDENTIALS),
+                http_status=status.HTTP_401_UNAUTHORIZED,
+            )
+        response = success_response(
+            data={
+                "tenant": {
+                    "id": str(tokens.tenant.id),
+                    "name": tokens.tenant.name,
+                    "schema_name": tokens.tenant.schema_name,
+                    "domain": tokens.domain,
+                },
+                "user": AuthService.serialize_user(tokens.user),
+            },
+            message="Session established.",
+        )
         set_auth_cookies(response, access=tokens.access, refresh=tokens.refresh)
         return response
 
@@ -201,6 +247,24 @@ class MeView(APIView):
         return success_response(
             data=UserProfileSerializer(request.user).data,
             message="Profile retrieved.",
+        )
+
+    def patch(self, request):
+        user = request.user
+        update_fields = []
+        if "full_name" in request.data:
+            user.full_name = str(request.data.get("full_name") or "").strip()[:120]
+            update_fields.append("full_name")
+        if "phone" in request.data:
+            phone = request.data.get("phone")
+            user.phone = (str(phone).strip()[:30] if phone else None)
+            update_fields.append("phone")
+        if update_fields:
+            update_fields.append("updated_at")
+            user.save(update_fields=update_fields)
+        return success_response(
+            data=UserProfileSerializer(user).data,
+            message="Profile updated.",
         )
 
 
