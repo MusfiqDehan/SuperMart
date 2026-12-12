@@ -1,0 +1,330 @@
+# Central Production VPS Stack — SuperMart
+# Requires standalone shared Traefik edge proxy (`traefik/docker-compose.traefik.yml`)
+# owning external network `traefik_proxy` and mounting `supermart_traefik_generated`.
+#
+# Domains:
+#   - Platform Apex:  supermart.musfiqdehan.com
+#   - Tenant Wildcard: *.supermart.musfiqdehan.com
+#   - Verified Custom Domains: synced via `supermart_traefik_generated/custom-domains.yml`
+
+name: supermart
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_APEX_DOMAINS: "supermart.musfiqdehan.com"
+        NEXT_PUBLIC_ROOT_DOMAIN: "supermart.musfiqdehan.com"
+        NEXT_PUBLIC_APP_NAME: "SuperMart"
+    container_name: supermart-frontend
+    image: supermart-frontend:${IMAGE_TAG:-latest}
+    stop_grace_period: 20s
+    env_file:
+      - path: ./frontend/.env.prod
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: "3002"
+      HOSTNAME: "0.0.0.0"
+      INTERNAL_API_URL: "http://backend:8002"
+      NEXT_PUBLIC_APEX_DOMAINS: "supermart.musfiqdehan.com"
+      NEXT_PUBLIC_ROOT_DOMAIN: "supermart.musfiqdehan.com"
+      NEXT_PUBLIC_APP_NAME: "SuperMart"
+    expose:
+      - "3002"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app_network
+      - traefik_proxy
+    mem_limit: 512m
+    logging: *default-logging
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- http://127.0.0.1:3002/healthz > /dev/null || exit 1",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik_proxy"
+
+      # ── HTTPS Frontend (Marketing, Platform Admin, Tenant Admin, Storefront)
+      - "traefik.http.routers.supermart-frontend-websecure.rule=Host(`supermart.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.supermart\\.musfiqdehan\\.com$`)"
+      - "traefik.http.routers.supermart-frontend-websecure.entrypoints=websecure"
+      - "traefik.http.routers.supermart-frontend-websecure.tls=true"
+      - "traefik.http.routers.supermart-frontend-websecure.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.supermart-frontend-websecure.tls.domains[0].main=supermart.musfiqdehan.com"
+      - "traefik.http.routers.supermart-frontend-websecure.tls.domains[0].sans=*.supermart.musfiqdehan.com"
+      - "traefik.http.routers.supermart-frontend-websecure.priority=95"
+      - "traefik.http.routers.supermart-frontend-websecure.middlewares=security-headers@file,compress@file"
+      - "traefik.http.routers.supermart-frontend-websecure.service=supermart-frontend"
+
+      # ── HTTP -> HTTPS Redirect for browser pages (excludes plain-HTTP ADMS paths)
+      - "traefik.http.routers.supermart-frontend-http.rule=(Host(`supermart.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.supermart\\.musfiqdehan\\.com$`)) && !PathPrefix(`/iclock`) && !PathPrefix(`/cdata`) && !PathPrefix(`/getrequest`) && !PathPrefix(`/devicecmd`)"
+      - "traefik.http.routers.supermart-frontend-http.entrypoints=web"
+      - "traefik.http.routers.supermart-frontend-http.priority=80"
+      - "traefik.http.routers.supermart-frontend-http.middlewares=redirect-to-https@file"
+      - "traefik.http.routers.supermart-frontend-http.service=supermart-frontend"
+
+      - "traefik.http.services.supermart-frontend.loadbalancer.server.port=3002"
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: supermart-backend
+    image: supermart-backend:${IMAGE_TAG:-latest}
+    stop_grace_period: 30s
+    env_file: ./backend/.env.prod
+    environment:
+      NUM_PROXIES: "1"
+      TRAEFIK_CUSTOM_DOMAINS_FILE: "/etc/supermart/traefik-generated/custom-domains.yml"
+    expose:
+      - "8002"
+    depends_on:
+      pgbouncer:
+        condition: service_started
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - backend_static:/app/staticfiles
+      - backend_media:/app/media
+      - supermart_traefik_generated:/etc/supermart/traefik-generated
+    networks:
+      - app_network
+      - traefik_proxy
+    mem_limit: 1536m
+    logging: *default-logging
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsS -H \"Host: $${PUBLIC_DOMAIN:-supermart.musfiqdehan.com}\" -H \"X-Forwarded-Proto: https\" http://127.0.0.1:8002/api/v1/health/ready/ > /dev/null",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik_proxy"
+
+      # ── HTTPS API, Admin, Media & Static — platform hosts
+      - "traefik.http.routers.supermart-backend-api.rule=(Host(`supermart.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.supermart\\.musfiqdehan\\.com$`)) && (PathPrefix(`/api`) || PathPrefix(`/admin/`) || Path(`/admin`) || PathPrefix(`/media`) || PathPrefix(`/static`))"
+      - "traefik.http.routers.supermart-backend-api.entrypoints=websecure"
+      - "traefik.http.routers.supermart-backend-api.tls=true"
+      - "traefik.http.routers.supermart-backend-api.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.supermart-backend-api.tls.domains[0].main=supermart.musfiqdehan.com"
+      - "traefik.http.routers.supermart-backend-api.tls.domains[0].sans=*.supermart.musfiqdehan.com"
+      - "traefik.http.routers.supermart-backend-api.priority=110"
+      - "traefik.http.routers.supermart-backend-api.middlewares=security-headers@file,compress@file,api-ratelimit@file"
+      - "traefik.http.routers.supermart-backend-api.service=supermart-backend"
+
+      # ── HTTPS WebSocket (Django Channels) — platform hosts
+      - "traefik.http.routers.supermart-backend-ws.rule=(Host(`supermart.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.supermart\\.musfiqdehan\\.com$`)) && PathPrefix(`/ws`)"
+      - "traefik.http.routers.supermart-backend-ws.entrypoints=websecure"
+      - "traefik.http.routers.supermart-backend-ws.tls=true"
+      - "traefik.http.routers.supermart-backend-ws.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.supermart-backend-ws.tls.domains[0].main=supermart.musfiqdehan.com"
+      - "traefik.http.routers.supermart-backend-ws.tls.domains[0].sans=*.supermart.musfiqdehan.com"
+      - "traefik.http.routers.supermart-backend-ws.priority=110"
+      - "traefik.http.routers.supermart-backend-ws.middlewares=security-headers@file,ws-headers@file"
+      - "traefik.http.routers.supermart-backend-ws.service=supermart-backend"
+
+      # ── HTTP-only ADMS devices — platform hosts (port 80, no TLS)
+      - "traefik.http.routers.supermart-backend-adms.rule=(Host(`supermart.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.supermart\\.musfiqdehan\\.com$`)) && (PathPrefix(`/iclock`) || PathPrefix(`/cdata`) || PathPrefix(`/getrequest`) || PathPrefix(`/devicecmd`))"
+      - "traefik.http.routers.supermart-backend-adms.entrypoints=web"
+      - "traefik.http.routers.supermart-backend-adms.priority=110"
+      - "traefik.http.routers.supermart-backend-adms.middlewares=adms-http-headers@file"
+      - "traefik.http.routers.supermart-backend-adms.service=supermart-backend"
+
+      # Note: Verified tenant custom domains are written explicitly into
+      # supermart_traefik_generated/custom-domains.yml by TraefikCustomDomainSyncService
+      # (no catch-all HostRegexp labels that could collide with other VPS apps).
+
+      - "traefik.http.services.supermart-backend.loadbalancer.server.port=8002"
+    command: ["/bin/sh", "/app/scripts/run-asgi-prod.sh"]
+    restart: unless-stopped
+
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: supermart-celery-worker
+    image: supermart-backend:${IMAGE_TAG:-latest}
+    env_file: ./backend/.env.prod
+    environment:
+      TRAEFIK_CUSTOM_DOMAINS_FILE: "/etc/supermart/traefik-generated/custom-domains.yml"
+    depends_on:
+      pgbouncer:
+        condition: service_started
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    command:
+      [
+        "celery",
+        "-A",
+        "config.celery:app",
+        "worker",
+        "--loglevel=INFO",
+        "--concurrency=2",
+        "--prefetch-multiplier=1",
+        "--max-tasks-per-child=500",
+        "--soft-time-limit=240",
+        "--time-limit=300",
+      ]
+    volumes:
+      - backend_media:/app/media
+      - backend_static:/app/staticfiles
+      - supermart_traefik_generated:/etc/supermart/traefik-generated
+    networks:
+      - app_network
+    mem_limit: 1024m
+    logging: *default-logging
+    restart: unless-stopped
+
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: supermart-celery-beat
+    image: supermart-backend:${IMAGE_TAG:-latest}
+    env_file: ./backend/.env.prod
+    depends_on:
+      pgbouncer:
+        condition: service_started
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    command:
+      [
+        "celery",
+        "-A",
+        "config.celery:app",
+        "beat",
+        "--loglevel=INFO",
+        "--pidfile=/tmp/celerybeat.pid",
+      ]
+    volumes:
+      - backend_media:/app/media
+      - backend_static:/app/staticfiles
+    networks:
+      - app_network
+    mem_limit: 256m
+    logging: *default-logging
+    restart: unless-stopped
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.2-p0
+    container_name: supermart-pgbouncer
+    env_file: ./backend/.env.pgbouncer.prod
+    environment:
+      LISTEN_PORT: "6432"
+      POOL_MODE: session
+      DEFAULT_POOL_SIZE: "40"
+      RESERVE_POOL_SIZE: "10"
+      MAX_DB_CONNECTIONS: "80"
+      SERVER_IDLE_TIMEOUT: "60"
+      CLIENT_IDLE_TIMEOUT: "60"
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - app_network
+    mem_limit: 128m
+    logging: *default-logging
+    restart: unless-stopped
+
+  db:
+    image: postgres:18.4-alpine
+    container_name: supermart-db
+    env_file: ./backend/.env.prod
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./backend/deploy/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./backend/deploy/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app_network
+    mem_limit: 2560m
+    logging: *default-logging
+    restart: unless-stopped
+
+  redis-sysctl-init:
+    image: alpine:3.21
+    container_name: supermart-redis-sysctl-init
+    privileged: true
+    network_mode: host
+    command: ["sh", "-c", "sysctl -w vm.overcommit_memory=1"]
+    restart: "no"
+    logging: *default-logging
+
+  redis:
+    image: redis:8.8-alpine
+    container_name: supermart-redis
+    env_file: ./backend/.env.prod
+    depends_on:
+      redis-sysctl-init:
+        condition: service_completed_successfully
+    command:
+      - sh
+      - -c
+      - redis-server --save 300 1000 --appendonly yes --maxmemory 384mb --maxmemory-policy allkeys-lru --requirepass "$$REDIS_PASSWORD"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app_network
+    mem_limit: 512m
+    logging: *default-logging
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    name: supermart_postgres_data
+  backend_static:
+    name: supermart_backend_static
+  backend_media:
+    name: supermart_backend_media
+  supermart_traefik_generated:
+    name: supermart_traefik_generated
+
+networks:
+  app_network:
+    name: supermart_app_network
+    driver: bridge
+  traefik_proxy:
+    external: true
+    name: traefik_proxy
