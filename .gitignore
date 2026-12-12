@@ -31,6 +31,10 @@ htmlcov/
 /backend/staticfiles/
 /backend/media/
 
+# Backend process core dumps
+/backend/core
+/backend/core.*
+
 # Node.js and Next.js
 node_modules/
 .next/
