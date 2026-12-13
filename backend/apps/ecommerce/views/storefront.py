@@ -43,7 +43,11 @@ from apps.ecommerce.services.catalog import (
     serialize_product,
 )
 from apps.ecommerce.services.checkout import place_order, quote_cart
-from apps.ecommerce.services.payments import initiate_sslcommerz
+from apps.ecommerce.services.payments import (
+    initiate_bkash_merchant,
+    initiate_sslcommerz,
+    initiate_stripe,
+)
 from apps.inventory.models import Category, Product, ProductPackage, ProductVariant
 from shared.responses import error_response, list_success_response, success_response
 from shared.responses.error_codes import ErrorCode
@@ -123,6 +127,70 @@ class StorefrontConfigView(APIView):
             )
         )
 
+        # Compute live entitled & active third-party storefront capabilities
+        from apps.integrations.registry import (
+            SLUG_BKASH_MERCHANT,
+            SLUG_SSLCOMMERZ,
+            SLUG_STRIPE,
+        )
+        from apps.integrations.services.bkash_personal import get_public_bkash_personal_info
+        from apps.integrations.services.gating import is_plugin_runtime_ready
+        from apps.integrations.services.google_oauth import (
+            PORTAL_STOREFRONT,
+            is_google_login_available,
+        )
+
+        sslcommerz_ready, _ = is_plugin_runtime_ready(tenant, SLUG_SSLCOMMERZ)
+        stripe_ready, _ = is_plugin_runtime_ready(tenant, SLUG_STRIPE)
+        bkash_merchant_ready, _ = is_plugin_runtime_ready(tenant, SLUG_BKASH_MERCHANT)
+        bkash_personal_info = get_public_bkash_personal_info(tenant)
+        google_oauth_enabled = is_google_login_available(
+            portal=PORTAL_STOREFRONT, tenant=tenant
+        )
+
+        enabled_payment_methods: list[dict] = []
+        if settings_row.cod_enabled:
+            enabled_payment_methods.append(
+                {
+                    "id": "cod",
+                    "label": "Cash on Delivery",
+                    "description": "Pay with cash when your order arrives",
+                }
+            )
+        if stripe_ready:
+            enabled_payment_methods.append(
+                {
+                    "id": "stripe",
+                    "label": "Stripe (Card / Apple Pay / Google Pay)",
+                    "description": "Pay securely with credit or debit card via Stripe",
+                }
+            )
+        if settings_row.sslcommerz_enabled and sslcommerz_ready:
+            enabled_payment_methods.append(
+                {
+                    "id": "sslcommerz",
+                    "label": "SSLCommerz Online Payment",
+                    "description": "Cards, Mobile Banking & Net Banking",
+                }
+            )
+        if bkash_merchant_ready:
+            enabled_payment_methods.append(
+                {
+                    "id": "bkash_merchant",
+                    "label": "bKash (Instant Payment)",
+                    "description": "Pay securely via official bKash Checkout",
+                }
+            )
+        if bkash_personal_info is not None:
+            enabled_payment_methods.append(
+                {
+                    "id": "bkash_personal",
+                    "label": "bKash Personal (Send Money)",
+                    "description": "Send money via bKash app & submit TrxID",
+                    "meta": bkash_personal_info,
+                }
+            )
+
         return success_response(
             data={
                 "name": tenant.name,
@@ -145,7 +213,13 @@ class StorefrontConfigView(APIView):
                 "accounts_enabled": settings_row.accounts_enabled,
                 "reviews_enabled": settings_row.reviews_enabled,
                 "cod_enabled": settings_row.cod_enabled,
-                "sslcommerz_enabled": settings_row.sslcommerz_enabled,
+                "sslcommerz_enabled": bool(settings_row.sslcommerz_enabled and sslcommerz_ready),
+                "stripe_enabled": stripe_ready,
+                "bkash_merchant_enabled": bkash_merchant_ready,
+                "bkash_personal_enabled": bkash_personal_info is not None,
+                "bkash_personal_info": bkash_personal_info,
+                "enabled_payment_methods": enabled_payment_methods,
+                "google_oauth_enabled": google_oauth_enabled,
                 "flat_delivery_fee": str(settings_row.flat_delivery_fee),
                 "announcement": settings_row.announcement,
                 "commerce_cta": {
@@ -507,6 +581,9 @@ class StorefrontCheckoutView(APIView):
             account=account,
             coupon_code=data.get("coupon_code") or "",
             shipping_method_id=data.get("shipping_method_id"),
+            tenant=request.tenant,
+            bkash_sender_number=data.get("bkash_sender_number") or "",
+            bkash_trx_id=data.get("bkash_trx_id") or "",
         )
         payload = {
             "order_id": str(order.id),
@@ -523,6 +600,20 @@ class StorefrontCheckoutView(APIView):
             )
             payload["gateway_url"] = initiated["gateway_url"]
             payload["tran_id"] = initiated["tran_id"]
+        elif order.payment_method == "bkash_merchant" and order.status == "pending_payment":
+            initiated = initiate_bkash_merchant(
+                request=request, order=order, tenant=request.tenant
+            )
+            payload["gateway_url"] = initiated["gateway_url"]
+            payload["tran_id"] = initiated["tran_id"]
+            payload["payment_id"] = initiated.get("payment_id", "")
+        elif order.payment_method == "stripe" and order.status == "pending_payment":
+            initiated = initiate_stripe(
+                request=request, order=order, tenant=request.tenant
+            )
+            payload["gateway_url"] = initiated["gateway_url"]
+            payload["tran_id"] = initiated["tran_id"]
+            payload["session_id"] = initiated.get("session_id", "")
         response = success_response(
             data=_with_cart_token(payload, new_cookie), message="Order placed."
         )
