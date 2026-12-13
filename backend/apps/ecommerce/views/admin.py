@@ -132,9 +132,9 @@ class AdminEcommerceOrderDetailView(APIView):
     def get(self, request, order_id):
         order = (
             scope_ecommerce_admin_queryset(
-                EcommerceOrder.objects.select_related("payment_transaction").prefetch_related(
-                    "lines", "events"
-                ),
+                EcommerceOrder.objects.select_related(
+                    "payment_transaction", "manual_payment"
+                ).prefetch_related("lines", "events", "courier_shipments"),
                 request.user,
                 branch_field="branch_id",
             )
@@ -196,6 +196,49 @@ class AdminEcommerceOrderDetailView(APIView):
                 is_published=True,
             )
         return success_response(data=AdminOrderSerializer(order).data)
+
+
+class AdminEcommerceOrderVerifyPaymentView(APIView):
+    """Approve or reject a manual bKash Personal payment submission."""
+
+    permission_classes = [HasFeaturePermission.require("ecommerce_orders", "edit")]
+
+    def post(self, request, order_id):
+        from apps.integrations.services.bkash_personal import verify_bkash_personal_order
+
+        order = (
+            scope_ecommerce_admin_queryset(
+                EcommerceOrder.objects.select_related("manual_payment"),
+                request.user,
+                branch_field="branch_id",
+            )
+            .filter(pk=order_id)
+            .first()
+        )
+        if order is None:
+            return error_response(
+                message="Order not found.",
+                error_code=str(ErrorCode.NOT_FOUND),
+                http_status=status.HTTP_404_NOT_FOUND,
+            )
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            updated = verify_bkash_personal_order(
+                order=order,
+                action=str(body.get("action") or ""),
+                actor=request.user,
+                note=str(body.get("note") or ""),
+            )
+        except ValueError as exc:
+            return error_response(
+                message=str(exc),
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        return success_response(
+            data=AdminOrderDetailSerializer(updated).data,
+            message="Manual payment verification updated.",
+        )
 
 
 class AdminEcommerceProductsView(APIView):
