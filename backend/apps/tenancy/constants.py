@@ -14,6 +14,7 @@ PLATFORM_MODULE_PLATFORM_USERS = "platform.platform_users"
 PLATFORM_MODULE_FEATURES = "platform.features"
 PLATFORM_MODULE_AUDIT_LOGS = "platform.audit_logs"
 PLATFORM_MODULE_SETTINGS = "platform.settings"
+PLATFORM_MODULE_INTEGRATIONS = "platform.integrations"
 PLATFORM_MODULE_BILLING = "platform.billing"
 
 # Content (CMS)
@@ -35,6 +36,7 @@ PLATFORM_MODULES = {
     PLATFORM_MODULE_FEATURES: "Feature Registry",
     PLATFORM_MODULE_AUDIT_LOGS: "Audit Logs",
     PLATFORM_MODULE_SETTINGS: "Settings",
+    PLATFORM_MODULE_INTEGRATIONS: "Integrations",
     PLATFORM_MODULE_BILLING: "Billing",
     PLATFORM_MODULE_PAGES: "Pages",
     PLATFORM_MODULE_BLOGS: "Blog",
@@ -63,6 +65,7 @@ PREDEFINED_PLATFORM_ROLE_PERMISSIONS = {
         PLATFORM_MODULE_FEATURES: "view",
         PLATFORM_MODULE_AUDIT_LOGS: "view",
         PLATFORM_MODULE_SETTINGS: "view",
+        PLATFORM_MODULE_INTEGRATIONS: "view",
         PLATFORM_MODULE_BILLING: "view",
         PLATFORM_MODULE_PAGES: "view",
         PLATFORM_MODULE_BLOGS: "view",
