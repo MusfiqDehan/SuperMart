@@ -298,6 +298,11 @@ TENANT_REGISTRY: list[RegistryItem] = [
                 "route": "/dashboard/settings",
             },
             {
+                "key": "pwa_installable",
+                "name": "Installable Cross-Platform PWA",
+                "route": "/dashboard/storefront/branding",
+            },
+            {
                 "key": "website_settings",
                 "name": "Website Settings",
                 "route": "/system-settings",
@@ -323,6 +328,56 @@ TENANT_REGISTRY: list[RegistryItem] = [
         "group": "Administration",
         "children": [
             {"key": "permissions", "name": "Permissions", "route": "/permissions"},
+        ],
+    },
+    {
+        "group": "Integrations",
+        "children": [
+            {
+                "key": "integrations",
+                "name": "Integrations Hub",
+                "route": "/dashboard/integrations",
+            },
+            {
+                "key": "integration_google_oauth",
+                "name": "Google OAuth Login",
+                "route": "/dashboard/integrations",
+            },
+            {
+                "key": "integration_gmail_smtp",
+                "name": "Gmail SMTP Server",
+                "route": "/dashboard/integrations",
+            },
+            {
+                "key": "integration_bkash_personal",
+                "name": "bKash Personal Payment",
+                "route": "/dashboard/integrations",
+            },
+            {
+                "key": "integration_bkash_merchant",
+                "name": "bKash Merchant Payment",
+                "route": "/dashboard/integrations",
+            },
+            {
+                "key": "integration_sslcommerz",
+                "name": "SSLCommerz Payment Gateway",
+                "route": "/dashboard/integrations",
+            },
+            {
+                "key": "integration_stripe",
+                "name": "Stripe Payment Gateway",
+                "route": "/dashboard/integrations",
+            },
+            {
+                "key": "integration_steadfast",
+                "name": "SteadFast Courier",
+                "route": "/dashboard/integrations",
+            },
+            {
+                "key": "integration_pathao",
+                "name": "Pathao Courier",
+                "route": "/dashboard/integrations",
+            },
         ],
     },
 ]
@@ -372,6 +427,16 @@ PACKAGE_GATED_KEYS: frozenset[str] = frozenset(
         "leaves",
         "holidays",
         "payroll",
+        # Third-party integrations & plugins (strictly platform-governed)
+        "integrations",
+        "integration_google_oauth",
+        "integration_gmail_smtp",
+        "integration_bkash_personal",
+        "integration_bkash_merchant",
+        "integration_sslcommerz",
+        "integration_stripe",
+        "integration_steadfast",
+        "integration_pathao",
     }
 )
 
@@ -458,6 +523,11 @@ PLATFORM_REGISTRY: list[RegistryItem] = [
                 "key": "platform.settings",
                 "name": "Settings",
                 "route": "/platform/settings",
+            },
+            {
+                "key": "platform.integrations",
+                "name": "Integrations & Plugins",
+                "route": "/platform/integrations",
             },
             {
                 "key": "platform.billing",

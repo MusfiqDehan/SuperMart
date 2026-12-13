@@ -203,6 +203,9 @@ def place_order(
     customer=None,
     coupon_code: str = "",
     shipping_method_id=None,
+    tenant=None,
+    bkash_sender_number: str = "",
+    bkash_trx_id: str = "",
 ) -> tuple[EcommerceOrder, str]:
     existing = EcommerceOrder.objects.filter(idempotency_key=idempotency_key).first()
     if existing is not None:
@@ -215,12 +218,77 @@ def place_order(
             user_message="Cash on delivery is not available.",
             status_code=400,
         )
-    if payment_method == EcommerceOrder.PAYMENT_SSLCOMMERZ and not settings_row.sslcommerz_enabled:
-        raise DomainAPIException(
-            error_code=ErrorCode.VALIDATION_ERROR,
-            user_message="Online payment is not available.",
-            status_code=400,
+    if payment_method == EcommerceOrder.PAYMENT_SSLCOMMERZ:
+        if not settings_row.sslcommerz_enabled:
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                user_message="SSLCommerz online payment is not available.",
+                status_code=400,
+            )
+        if tenant is not None:
+            from apps.integrations.registry import SLUG_SSLCOMMERZ
+            from apps.integrations.services.gating import is_plugin_entitled_for_tenant
+
+            if not is_plugin_entitled_for_tenant(tenant, SLUG_SSLCOMMERZ):
+                raise DomainAPIException(
+                    error_code=ErrorCode.PERMISSION_DENIED,
+                    user_message="SSLCommerz payment gateway is not enabled for this store.",
+                    status_code=403,
+                )
+
+    bkash_personal_info = None
+    if payment_method == EcommerceOrder.PAYMENT_BKASH_PERSONAL:
+        from apps.integrations.services.bkash_personal import (
+            BD_MOBILE_RE,
+            calculate_extra_charge,
+            get_public_bkash_personal_info,
+            normalize_bd_phone,
         )
+
+        bkash_personal_info = get_public_bkash_personal_info(tenant)
+        if bkash_personal_info is None:
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                user_message="bKash Personal payment is not available for this store.",
+                status_code=400,
+            )
+        sender_norm = normalize_bd_phone(bkash_sender_number)
+        trx_clean = (bkash_trx_id or "").strip()
+        if not BD_MOBILE_RE.match(sender_norm):
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                user_message="Enter a valid 11-digit bKash sender mobile number.",
+                status_code=400,
+            )
+        if len(trx_clean) < 5:
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                user_message="Enter a valid bKash Transaction ID (TrxID).",
+                status_code=400,
+            )
+
+    if payment_method == EcommerceOrder.PAYMENT_BKASH_MERCHANT:
+        from apps.integrations.registry import SLUG_BKASH_MERCHANT
+        from apps.integrations.services.gating import is_plugin_runtime_ready
+
+        ready, _ = is_plugin_runtime_ready(tenant, SLUG_BKASH_MERCHANT)
+        if not ready:
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                user_message="bKash Merchant payment is not available for this store.",
+                status_code=400,
+            )
+    if payment_method == EcommerceOrder.PAYMENT_STRIPE:
+        from apps.integrations.registry import SLUG_STRIPE
+        from apps.integrations.services.gating import is_plugin_runtime_ready
+
+        ready, _ = is_plugin_runtime_ready(tenant, SLUG_STRIPE)
+        if not ready:
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                user_message="Stripe online payment is not available for this store.",
+                status_code=400,
+            )
     if not cart.items.exists():
         raise DomainAPIException(
             error_code=ErrorCode.VALIDATION_ERROR,
@@ -239,11 +307,29 @@ def place_order(
     guest_raw = mint_secret() if account is None else ""
     now = timezone.now()
     timeout = settings_row.reservation_timeout_minutes or 30
-    status = (
-        EcommerceOrder.STATUS_CONFIRMED
-        if payment_method == EcommerceOrder.PAYMENT_COD
-        else EcommerceOrder.STATUS_PENDING_PAYMENT
-    )
+    extra_fee = Decimal("0.00")
+    grand_total_val = Decimal(quote["grand_total"])
+    if payment_method == EcommerceOrder.PAYMENT_BKASH_PERSONAL and bkash_personal_info:
+        from apps.integrations.services.bkash_personal import calculate_extra_charge
+
+        pct = Decimal(str(bkash_personal_info.get("extra_charge_percent") or "0"))
+        extra_fee = calculate_extra_charge(grand_total_val, pct)
+        grand_total_val = (grand_total_val + extra_fee).quantize(Decimal("0.01"))
+
+    if payment_method == EcommerceOrder.PAYMENT_COD:
+        status = EcommerceOrder.STATUS_CONFIRMED
+        expires_at = None
+        confirmed_at = now
+    elif payment_method == EcommerceOrder.PAYMENT_BKASH_PERSONAL:
+        # Exempt from 30-min payment expiry while awaiting tenant admin verification
+        status = EcommerceOrder.STATUS_PENDING_VERIFICATION
+        expires_at = None
+        confirmed_at = None
+    else:
+        status = EcommerceOrder.STATUS_PENDING_PAYMENT
+        expires_at = now + timedelta(minutes=timeout)
+        confirmed_at = None
+
     order = EcommerceOrder.objects.create(
         order_number=f"EC-{get_random_string(8).upper()}",
         idempotency_key=idempotency_key,
@@ -260,16 +346,44 @@ def place_order(
         shipping_method_name=quote["shipping_method_name"],
         tax_total=quote["tax_total"],
         delivery_fee=quote["delivery_fee"],
-        grand_total=quote["grand_total"],
+        extra_fee_total=extra_fee,
+        grand_total=grand_total_val,
         email=email,
         phone=phone,
         shipping_snapshot=shipping or {},
-        expires_at=None
-        if payment_method == EcommerceOrder.PAYMENT_COD
-        else now + timedelta(minutes=timeout),
-        confirmed_at=now if payment_method == EcommerceOrder.PAYMENT_COD else None,
+        expires_at=expires_at,
+        confirmed_at=confirmed_at,
         is_published=True,
     )
+    if payment_method == EcommerceOrder.PAYMENT_BKASH_PERSONAL and bkash_personal_info:
+        from apps.billing.models import PaymentTransaction
+        from apps.ecommerce.models import ManualPaymentSubmission
+        from apps.integrations.services.bkash_personal import normalize_bd_phone
+
+        txn = PaymentTransaction.objects.create(
+            tran_id=f"bkashp_{order.id.hex[:16]}",
+            gateway_slug="bkash_personal",
+            amount=grand_total_val,
+            currency=quote["currency"],
+            status=PaymentTransaction.STATUS_PENDING,
+            source_type="ecommerce_order",
+            source_id=order.id,
+            val_id=(bkash_trx_id or "").strip(),
+            is_published=True,
+        )
+        order.payment_transaction = txn
+        order.save(update_fields=["payment_transaction", "updated_at"])
+        ManualPaymentSubmission.objects.create(
+            order=order,
+            provider="bkash_personal",
+            receiver_number=bkash_personal_info["phone_number"],
+            sender_number=normalize_bd_phone(bkash_sender_number),
+            trx_id=(bkash_trx_id or "").strip(),
+            amount=grand_total_val,
+            extra_charge_amount=extra_fee,
+            status=ManualPaymentSubmission.STATUS_PENDING,
+            is_published=True,
+        )
     OrderStatusEvent.objects.create(order=order, to_status=status, is_published=True)
     tax_rate = Decimal(quote["tax_rate"])
     for item in items:

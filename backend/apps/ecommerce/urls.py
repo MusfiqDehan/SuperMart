@@ -5,6 +5,7 @@ from apps.ecommerce.views.admin import (
     AdminEcommerceCustomersView,
     AdminEcommerceOrderDetailView,
     AdminEcommerceOrdersView,
+    AdminEcommerceOrderVerifyPaymentView,
     AdminEcommerceProductsView,
     AdminEcommerceReviewsView,
     AdminEcommerceWishlistsView,
@@ -212,6 +213,11 @@ urlpatterns = [
         "admin/orders/<uuid:order_id>/",
         AdminEcommerceOrderDetailView.as_view(),
         name="admin-ecommerce-order-detail",
+    ),
+    path(
+        "admin/orders/<uuid:order_id>/verify-payment/",
+        AdminEcommerceOrderVerifyPaymentView.as_view(),
+        name="admin-ecommerce-order-verify-payment",
     ),
     path(
         "admin/orders/<uuid:order_id>/invoice/pdf/",

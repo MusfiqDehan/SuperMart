@@ -25,6 +25,8 @@ _READ_ONLY_EXEMPT_PREFIXES = (
     "/api/v1/platform-owner/",
     "/api/v1/tenancy/auth/",
     "/api/v1/ecommerce/storefront/auth/",
+    "/api/v1/integrations/google/handoff/exchange/",
+    "/api/v1/integrations/webhooks/",
 )
 
 # Paths served only from PUBLIC_SCHEMA_URLCONF and the public PostgreSQL schema.
@@ -41,6 +43,7 @@ _PUBLIC_SCHEMA_PATH_PREFIXES = (
     "/api/v1/billing/subscription/cancel/",
     "/api/v1/billing/subscription/ipn/",
     "/api/v1/ecommerce/payments/",
+    "/api/v1/integrations/webhooks/",
 )
 
 

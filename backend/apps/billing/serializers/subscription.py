@@ -32,6 +32,8 @@ class TenantProductSubscriptionSerializer(serializers.ModelSerializer):
 
 
 class TenantSubscriptionInvoiceSerializer(serializers.ModelSerializer):
+    manual_payment = serializers.SerializerMethodField()
+
     class Meta:
         model = TenantSubscriptionInvoice
         fields = [
@@ -46,9 +48,15 @@ class TenantSubscriptionInvoiceSerializer(serializers.ModelSerializer):
             "period_start",
             "period_end",
             "gateway_slug",
+            "manual_payment",
             "validated_at",
             "created_at",
         ]
+
+    def get_manual_payment(self, obj):
+        resp = obj.gateway_response if isinstance(obj.gateway_response, dict) else {}
+        mp = resp.get("manual_payment")
+        return mp if isinstance(mp, dict) else None
 
 
 class SubscriptionSummarySerializer(serializers.Serializer):
@@ -68,6 +76,18 @@ class InitiateSubscriptionChangeSerializer(serializers.Serializer):
     software_product_slug = serializers.SlugField(required=False, allow_blank=True)
     coupon_code = serializers.CharField(
         required=False, allow_blank=True, max_length=50
+    )
+    gateway_slug = serializers.ChoiceField(
+        choices=["", "stripe", "sslcommerz", "bkash_merchant", "bkash_personal"],
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    bkash_sender_number = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=30
+    )
+    bkash_trx_id = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=80
     )
 
 
@@ -94,7 +114,7 @@ class PlatformSubscriptionInvoiceUpdateSerializer(serializers.ModelSerializer):
 
         pending_gateway = (
             instance.status == TenantSubscriptionInvoice.STATUS_PENDING
-            and instance.gateway_slug not in ("", "manual")
+            and instance.gateway_slug not in ("", "manual", "bkash_personal")
         )
         if pending_gateway:
             allowed = {"status"}

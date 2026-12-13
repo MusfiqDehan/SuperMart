@@ -190,7 +190,59 @@ class Command(BaseCommand):
                     "sort_order": 1,
                 },
             )
-            self.stdout.write(self.style.SUCCESS("SSLCommerz gateway seeded."))
+            self._upsert(
+                PaymentGateway,
+                slug="bkash_merchant",
+                defaults={
+                    "name": "bKash Merchant",
+                    "credential_schema": {
+                        "app_key": "string",
+                        "app_secret": "string",
+                        "username": "string",
+                        "password": "string",
+                    },
+                    "is_enabled_for_tenants": False,
+                    "is_default_for_subscriptions": False,
+                    "is_sandbox": True,
+                    "sort_order": 2,
+                },
+            )
+            self._upsert(
+                PaymentGateway,
+                slug="stripe",
+                defaults={
+                    "name": "Stripe",
+                    "credential_schema": {
+                        "publishable_key": "string",
+                        "secret_key": "string",
+                        "webhook_secret": "string",
+                    },
+                    "is_enabled_for_tenants": False,
+                    "is_default_for_subscriptions": False,
+                    "is_sandbox": True,
+                    "sort_order": 3,
+                },
+            )
+            self._upsert(
+                PaymentGateway,
+                slug="bkash_personal",
+                defaults={
+                    "name": "bKash Personal",
+                    "credential_schema": {
+                        "phone_number": "string",
+                        "account_type": "string",
+                    },
+                    "is_enabled_for_tenants": False,
+                    "is_default_for_subscriptions": False,
+                    "is_sandbox": False,
+                    "sort_order": 4,
+                },
+            )
+            self.stdout.write(
+                self.style.SUCCESS(
+                    "SSLCommerz, bKash Merchant, Stripe & bKash Personal gateways seeded."
+                )
+            )
             self._remap_legacy_packages()
 
         self.stdout.write(self.style.SUCCESS("PoS catalog seed complete."))

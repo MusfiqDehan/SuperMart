@@ -33,14 +33,22 @@ def process_email_queue_task(self, batch_size: int = 200) -> dict:
 
     sent_count = 0
     failed_count = 0
-    from_email = getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@example.com")
 
-    for item in EmailQueue.objects.filter(id__in=pending_ids).order_by("created_at"):
+    from apps.integrations.services.gmail_smtp import resolve_smtp_for_email_item
+
+    for item in (
+        EmailQueue.objects.select_related("tenant")
+        .filter(id__in=pending_ids)
+        .order_by("created_at")
+    ):
+        conn, from_email, reply_to = resolve_smtp_for_email_item(item.tenant)
         email = EmailMultiAlternatives(
             subject=item.subject,
             body=item.text_body,
             from_email=from_email,
             to=[item.to_email],
+            reply_to=reply_to or None,
+            connection=conn,
         )
         if item.html_body:
             email.attach_alternative(item.html_body, "text/html")
@@ -50,6 +58,12 @@ def process_email_queue_task(self, batch_size: int = 200) -> dict:
             email.send(fail_silently=False)
         except Exception as exc:
             error = str(exc)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
         # Phase 2: persist the per-item outcome in its own short transaction.
         with transaction.atomic():

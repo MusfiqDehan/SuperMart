@@ -39,7 +39,9 @@ class CartItemWriteSerializer(serializers.Serializer):
 
 
 class CheckoutSerializer(serializers.Serializer):
-    payment_method = serializers.ChoiceField(choices=["cod", "sslcommerz"])
+    payment_method = serializers.ChoiceField(
+        choices=["cod", "sslcommerz", "stripe", "bkash_personal", "bkash_merchant"]
+    )
     email = serializers.EmailField()
     phone = serializers.CharField(required=False, allow_blank=True, default="")
     shipping = serializers.DictField()
@@ -48,6 +50,12 @@ class CheckoutSerializer(serializers.Serializer):
     shipping_method_id = serializers.UUIDField(required=False, allow_null=True)
     guest_register_password = serializers.CharField(
         required=False, allow_blank=True, default=""
+    )
+    bkash_sender_number = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=30
+    )
+    bkash_trx_id = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=80
     )
 
 
@@ -176,6 +184,7 @@ class AdminOrderSerializer(OrderTrackingLinkMixin, serializers.ModelSerializer):
             "shipping_method_name",
             "tax_total",
             "delivery_fee",
+            "extra_fee_total",
             "grand_total",
             "shipping_snapshot",
             "created_at",
@@ -190,6 +199,8 @@ class AdminOrderDetailSerializer(AdminOrderSerializer):
     lines = serializers.SerializerMethodField()
     events = serializers.SerializerMethodField()
     payment_status = serializers.SerializerMethodField()
+    manual_payment = serializers.SerializerMethodField()
+    courier_shipments = serializers.SerializerMethodField()
 
     class Meta(AdminOrderSerializer.Meta):
         fields = AdminOrderSerializer.Meta.fields + [
@@ -197,6 +208,8 @@ class AdminOrderDetailSerializer(AdminOrderSerializer):
             "lines",
             "events",
             "payment_status",
+            "manual_payment",
+            "courier_shipments",
         ]
         read_only_fields = fields
 
@@ -228,9 +241,51 @@ class AdminOrderDetailSerializer(AdminOrderSerializer):
         ]
 
     def get_payment_status(self, obj):
+        if hasattr(obj, "manual_payment"):
+            try:
+                return obj.manual_payment.status
+            except Exception:
+                pass
         if obj.payment_transaction_id:
             return obj.payment_transaction.status
         return "paid" if obj.status in {EcommerceOrder.STATUS_CONFIRMED, EcommerceOrder.STATUS_FULFILLING, EcommerceOrder.STATUS_FULFILLED} else "pending"
+
+    def get_manual_payment(self, obj):
+        try:
+            mp = obj.manual_payment
+        except Exception:
+            return None
+        if mp is None:
+            return None
+        return {
+            "id": str(mp.id),
+            "provider": mp.provider,
+            "receiver_number": mp.receiver_number,
+            "sender_number": mp.sender_number,
+            "trx_id": mp.trx_id,
+            "amount": str(mp.amount),
+            "extra_charge_amount": str(mp.extra_charge_amount),
+            "status": mp.status,
+            "verified_at": mp.verified_at.isoformat() if mp.verified_at else None,
+            "note": mp.note,
+        }
+
+    def get_courier_shipments(self, obj):
+        return [
+            {
+                "id": str(s.id),
+                "provider": s.provider,
+                "consignment_id": s.consignment_id,
+                "tracking_code": s.tracking_code,
+                "status": s.status,
+                "cod_amount": str(s.cod_amount),
+                "delivery_fee": str(s.delivery_fee) if s.delivery_fee is not None else None,
+                "events": s.events or [],
+                "last_synced_at": s.last_synced_at.isoformat() if s.last_synced_at else None,
+                "created_at": s.created_at.isoformat(),
+            }
+            for s in obj.courier_shipments.all()
+        ]
 
 
 class AdminReviewSerializer(serializers.ModelSerializer):
@@ -264,6 +319,8 @@ class StorefrontOrderSerializer(OrderTrackingLinkMixin, serializers.ModelSeriali
     tracking_path = serializers.SerializerMethodField()
     lines = serializers.SerializerMethodField()
     events = serializers.SerializerMethodField()
+    manual_payment = serializers.SerializerMethodField()
+    courier_shipments = serializers.SerializerMethodField()
 
     class Meta:
         model = EcommerceOrder
@@ -279,12 +336,15 @@ class StorefrontOrderSerializer(OrderTrackingLinkMixin, serializers.ModelSeriali
             "shipping_method_name",
             "tax_total",
             "delivery_fee",
+            "extra_fee_total",
             "grand_total",
             "created_at",
             "updated_at",
             "shipping_snapshot",
             "lines",
             "events",
+            "manual_payment",
+            "courier_shipments",
             "tracking_path",
         ]
 
@@ -296,3 +356,30 @@ class StorefrontOrderSerializer(OrderTrackingLinkMixin, serializers.ModelSeriali
     def get_events(self, obj):
         return [{"id": str(event.id), "status": event.to_status,
                  "created_at": event.created_at.isoformat()} for event in obj.events.all()]
+
+    def get_manual_payment(self, obj):
+        try:
+            mp = obj.manual_payment
+        except Exception:
+            return None
+        if mp is None:
+            return None
+        return {
+            "provider": mp.provider,
+            "sender_number": mp.sender_number,
+            "trx_id": mp.trx_id,
+            "status": mp.status,
+            "extra_charge_amount": str(mp.extra_charge_amount),
+        }
+
+    def get_courier_shipments(self, obj):
+        return [
+            {
+                "provider": s.provider,
+                "consignment_id": s.consignment_id,
+                "tracking_code": s.tracking_code,
+                "status": s.status,
+                "last_synced_at": s.last_synced_at.isoformat() if s.last_synced_at else None,
+            }
+            for s in obj.courier_shipments.all()
+        ]

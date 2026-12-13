@@ -31,8 +31,22 @@ urlpatterns = [
     path(
         "api/v1/platform-owner/",
         include(
+            ("apps.integrations.urls_platform", "integrations_platform"),
+            namespace="integrations-platform",
+        ),
+    ),
+    path(
+        "api/v1/platform-owner/",
+        include(
             ("apps.platform_owner.urls.public", "platform_owner"),
             namespace="platform-owner-public",
+        ),
+    ),
+    path(
+        "api/v1/integrations/",
+        include(
+            ("apps.integrations.urls_public", "integrations_public"),
+            namespace="integrations-public",
         ),
     ),
     path(

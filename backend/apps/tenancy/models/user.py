@@ -63,6 +63,9 @@ class User(BaseModel):
     )
 
     email_verified = models.BooleanField(default=False)
+    google_sub = models.CharField(
+        max_length=128, null=True, blank=True, unique=True, db_index=True
+    )
     password_set_at = models.DateTimeField(null=True, blank=True)
     password = models.CharField(max_length=128)
     last_login = models.DateTimeField(null=True, blank=True)

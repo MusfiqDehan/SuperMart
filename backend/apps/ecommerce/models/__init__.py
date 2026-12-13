@@ -1,8 +1,10 @@
 from .cart import Cart, CartItem, Wishlist, WishlistItem
 from .customer import CustomerAccount, CustomerAddress, CustomerSession
 from .order import (
+    CourierShipment,
     EcommerceOrder,
     EcommerceOrderLine,
+    ManualPaymentSubmission,
     OrderStatusEvent,
     StockReservation,
 )
@@ -32,5 +34,7 @@ __all__ = [
     "EcommerceOrderLine",
     "OrderStatusEvent",
     "StockReservation",
+    "ManualPaymentSubmission",
+    "CourierShipment",
     "ProductReview",
 ]

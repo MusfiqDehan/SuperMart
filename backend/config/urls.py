@@ -56,6 +56,10 @@ urlpatterns = [
         "api/v1/notifications/",
         include(("apps.notifications.urls", "notifications"), namespace="notifications"),
     ),
+    path(
+        "api/v1/integrations/",
+        include(("apps.integrations.urls_tenant", "integrations"), namespace="integrations-tenant"),
+    ),
 ]
 
 urlpatterns += dev_tooling_urlpatterns()
