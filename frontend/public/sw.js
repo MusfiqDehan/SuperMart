@@ -1,6 +1,6 @@
-/* SuperMart Production Service Worker — Multi-Tenant Safe PWA */
-const STATIC_CACHE = "supermart-static-v1";
-const PUBLIC_STOREFRONT_CACHE = "supermart-public-storefront-v1";
+/* SuperMart Production Service Worker — Multi-Tenant Safe Cross-Platform PWA */
+const STATIC_CACHE = "supermart-static-v2";
+const PUBLIC_STOREFRONT_CACHE = "supermart-public-storefront-v2";
 
 const PRECACHE_URLS = ["/offline", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -43,7 +43,6 @@ self.addEventListener("install", (event) => {
     caches
       .open(STATIC_CACHE)
       .then((cache) => cache.addAll(PRECACHE_URLS).catch(() => undefined))
-      .then(() => self.skipWaiting())
   );
 });
 
@@ -63,7 +62,14 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "CLEAR_USER_CACHES") {
+  if (!event.data) return;
+
+  if (event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+    return;
+  }
+
+  if (event.data.type === "CLEAR_USER_CACHES") {
     event.waitUntil(
       caches
         .keys()
@@ -153,11 +159,13 @@ self.addEventListener("push", (event) => {
     if (event.data) payload.body = event.data.text();
   }
 
+  const brandedIcon = "/api/favicon?format=png&size=192&purpose=standard";
+
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
+      icon: brandedIcon,
+      badge: brandedIcon,
       data: { url: payload.deep_link || "/" },
     })
   );
