@@ -56,6 +56,7 @@ SHARED_APPS = [
     "apps.tenancy.apps.TenancyConfig",
     "apps.platform_owner.apps.PlatformOwnerConfig",
     "apps.billing.apps.BillingConfig",
+    "apps.integrations.apps.IntegrationsConfig",
     "apps.notifications.apps.NotificationsConfig",
     "shared.apps.SharedConfig",
     "channels",
@@ -83,6 +84,7 @@ TENANT_APPS = [
     "apps.inventory.apps.InventoryConfig",
     "apps.configuration.apps.ConfigurationConfig",
     "apps.billing.apps.BillingConfig",
+    "apps.integrations.apps.IntegrationsConfig",
     "apps.hrm.apps.HrmConfig",
     "apps.ecommerce.apps.EcommerceConfig",
     "apps.notifications.apps.NotificationsConfig",
@@ -449,6 +451,9 @@ REST_FRAMEWORK = {
         "storefront_cart": "60/minute",
         "storefront_checkout": "20/minute",
         "storefront_auth": "20/minute",
+        "integrations_oauth": "30/minute",
+        "integrations_webhook": "120/minute",
+        "integrations_test": "20/minute",
     },
     "EXCEPTION_HANDLER": "shared.responses.handler.custom_exception_handler",
     "DEFAULT_FILTER_BACKENDS": [
@@ -561,6 +566,18 @@ SPECTACULAR_SETTINGS = {
             ),
         },
         {
+            "name": "Integrations - Platform Admin",
+            "description": "Platform-governed third-party plugin access, credentials, and health checks.",
+        },
+        {
+            "name": "Integrations - Tenant",
+            "description": "Tenant-scoped third-party plugin configuration, testing, and courier fulfillment.",
+        },
+        {
+            "name": "Integrations - Public",
+            "description": "Public OAuth callbacks, payment callbacks, and courier webhooks.",
+        },
+        {
             # The hrm views tag themselves with the bare app label rather than one of
             # the "Domain - Scope" names above, so this entry keeps every tag the
             # schema actually emits documented.
@@ -632,3 +649,7 @@ VAPID_CLAIMS_EMAIL = os.environ.get(
 TRAEFIK_CUSTOM_DOMAINS_FILE = os.environ.get(
     "TRAEFIK_CUSTOM_DOMAINS_FILE", ""
 ).strip()
+
+# Dedicated key material for encrypting third-party integration credentials at rest.
+# Falls back to SECRET_KEY via HKDF-SHA256 if unset.
+INTEGRATION_ENCRYPTION_KEY = os.environ.get("INTEGRATION_ENCRYPTION_KEY", "").strip()
