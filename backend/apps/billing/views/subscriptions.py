@@ -28,6 +28,8 @@ from apps.billing.services.factory import get_gateway
 from apps.billing.services.subscription_billing import (
     activate_tenant_subscription,
     initiate_for_tenant,
+    list_platform_subscription_payment_methods,
+    resolve_platform_gateway_credentials,
 )
 from apps.tenancy.models import PlatformSettings, Tenant
 from shared.responses import error_response, success_response
@@ -101,6 +103,7 @@ class SubscriptionSummaryView(APIView):
                 "currency": currency,
                 "status": live.status,
                 "is_trial": live.is_trial,
+                "available_payment_methods": list_platform_subscription_payment_methods(),
             }
         return success_response(data=payload, message="Subscription summary retrieved.")
 
@@ -151,6 +154,9 @@ class InitiateSubscriptionChangeView(APIView):
                 request=request,
                 software_product_slug=data.get("software_product_slug") or None,
                 coupon_code=data.get("coupon_code") or "",
+                gateway_slug=data.get("gateway_slug") or "",
+                bkash_sender_number=data.get("bkash_sender_number") or "",
+                bkash_trx_id=data.get("bkash_trx_id") or "",
             )
         except ValueError as exc:
             return error_response(
@@ -171,8 +177,13 @@ class InitiateSubscriptionChangeView(APIView):
                 "tran_id": tran_id,
                 "invoice_id": str(invoice.id),
                 "status": invoice.status,
+                "gateway_slug": invoice.gateway_slug,
             },
-            message="Subscription change initiated.",
+            message=(
+                "Manual bKash payment submitted for verification."
+                if invoice.gateway_slug == "bkash_personal"
+                else "Subscription change initiated."
+            ),
             http_status=status.HTTP_201_CREATED,
         )
 
@@ -198,16 +209,17 @@ class _SubscriptionCallbackView(APIView):
         """
         if not invoice.gateway_slug:
             return None, "Invoice has no payment gateway configured."
-        gateway_cfg = PaymentGateway.objects.filter(
-            slug=invoice.gateway_slug, is_active=True
-        ).first()
-        if gateway_cfg is None or not (gateway_cfg.platform_credentials or {}):
+        resolved = resolve_platform_gateway_credentials(
+            invoice.gateway_slug, require_subscription_enabled=False
+        )
+        if resolved is None:
             return None, "Payment gateway is not configured."
+        creds, is_sandbox = resolved
         try:
             service = get_gateway(
-                gateway_cfg.slug,
-                credentials=gateway_cfg.platform_credentials,
-                is_sandbox=gateway_cfg.is_sandbox,
+                invoice.gateway_slug,
+                credentials=creds,
+                is_sandbox=is_sandbox,
                 success_url="",
                 fail_url="",
                 cancel_url="",
