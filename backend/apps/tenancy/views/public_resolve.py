@@ -10,6 +10,7 @@ from rest_framework import serializers, status
 from rest_framework.throttling import ScopedRateThrottle
 
 from apps.tenancy.models import ContactInquiry, Domain, PlatformSettings
+from apps.tenancy.services.features import tenant_has_feature
 from apps.tenancy.services.registration import (
     TenantRegistrationService,
     full_domain_for_subdomain,
@@ -170,6 +171,25 @@ class PublicTenantResolveView(PublicAPIView):
             company_logo = None
 
         eff_primary, eff_secondary = tenant.get_effective_brand_colors()
+        pwa_installable = tenant_has_feature(tenant, "pwa_installable")
+
+        google_staff_oauth_enabled = False
+        google_storefront_oauth_enabled = False
+        try:
+            from apps.integrations.services.google_oauth import (
+                PORTAL_STOREFRONT,
+                PORTAL_TENANT_STAFF,
+                is_google_login_available,
+            )
+
+            google_staff_oauth_enabled = is_google_login_available(
+                portal=PORTAL_TENANT_STAFF, tenant=tenant
+            )
+            google_storefront_oauth_enabled = is_google_login_available(
+                portal=PORTAL_STOREFRONT, tenant=tenant
+            )
+        except Exception:
+            pass
 
         return success_response(
             data={
@@ -186,6 +206,7 @@ class PublicTenantResolveView(PublicAPIView):
                 "allows_entry": bool(tenant.allows_user_entry()),
                 "landing_page_enabled": bool(tenant.landing_page_enabled),
                 "storefront_enabled": storefront_enabled,
+                "pwa_installable": bool(pwa_installable),
                 "active_theme": active_theme,
                 "primary_color": eff_primary,
                 "secondary_color": eff_secondary,
@@ -195,6 +216,8 @@ class PublicTenantResolveView(PublicAPIView):
                 "company_logo": company_logo,
                 "favicon": favicon,
                 "social_cover": social_cover,
+                "google_staff_oauth_enabled": google_staff_oauth_enabled,
+                "google_storefront_oauth_enabled": google_storefront_oauth_enabled,
             },
             message="Tenant resolved.",
         )
