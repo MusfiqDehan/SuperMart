@@ -483,24 +483,24 @@ export default function PlatformFeatureManagementPage() {
                   of{" "}
                   <strong className="font-semibold text-foreground">{features.length}</strong>
                 </span>
-                <label className="inline-flex items-center gap-1.5">
+                <div className="inline-flex items-center gap-1.5">
                   <span>Rows</span>
-                  <select
+                  <Select
+                    size="sm"
+                    searchable={false}
                     aria-label="Features per page"
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
+                    value={String(pageSize)}
+                    onValueChange={(val) => {
+                      setPageSize(Number(val));
                       setPage(1);
                     }}
-                    className="h-7 rounded-md border border-border bg-card px-2 text-xs font-medium text-foreground outline-none focus:border-primary"
-                  >
-                    {[15, 25, 50].map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={[15, 25, 50].map((opt) => ({
+                      value: String(opt),
+                      label: String(opt),
+                    }))}
+                    className="w-[70px]"
+                  />
+                </div>
               </div>
               <div className="flex items-center gap-1.5">
                 <Button

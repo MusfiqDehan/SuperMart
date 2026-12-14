@@ -21,6 +21,10 @@ import { TenantPermissionGate } from "@/components/dashboard/permission-gate";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import {
+  DateRangePicker,
+  type DateRangeValue,
+} from "@/components/ui/date-time-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatMoney } from "@/lib/utils/format";
 
@@ -30,10 +34,13 @@ export default function TenantReportsPage() {
   const { activeBranchId } = useUiStore();
   const [kind, setKind] = useState<ReportKind>("sales");
   const [channel, setChannel] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeValue>({ from: "", to: "" });
 
   const params = {
     branch_id: activeBranchId || undefined,
     channel: channel || undefined,
+    start_date: dateRange.from || undefined,
+    end_date: dateRange.to || undefined,
   };
 
   const { data, isLoading } = useQuery({
@@ -55,6 +62,12 @@ export default function TenantReportsPage() {
           description="Cross-channel POS + Online Storefront reporting with CSV export."
           actions={
             <div className="flex flex-wrap items-center gap-2">
+              <DateRangePicker
+                value={dateRange}
+                onChange={setDateRange}
+                placeholder="Date range"
+                className="w-52"
+              />
               <Select
                 value={channel}
                 onChange={(e) => setChannel(e.target.value)}

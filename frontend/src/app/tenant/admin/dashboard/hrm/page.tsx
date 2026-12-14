@@ -180,8 +180,8 @@ export default function TenantHrmPage() {
             createLabel="Add Shift"
             fields={[
               { name: "name", label: "Shift Name", required: true, placeholder: "Morning Shift" },
-              { name: "start_time", label: "Start Time (HH:MM)", required: true, defaultValue: "08:00" },
-              { name: "end_time", label: "End Time (HH:MM)", required: true, defaultValue: "16:00" },
+              { name: "start_time", label: "Start Time", type: "time", required: true, defaultValue: "08:00" },
+              { name: "end_time", label: "End Time", type: "time", required: true, defaultValue: "16:00" },
             ]}
           />
         ) : tab === "holidays" ? (
@@ -193,7 +193,7 @@ export default function TenantHrmPage() {
             createLabel="Add Holiday"
             fields={[
               { name: "name", label: "Holiday Name", required: true },
-              { name: "date", label: "Date (YYYY-MM-DD)", required: true, placeholder: "2026-12-25" },
+              { name: "date", label: "Date", type: "date", required: true, placeholder: "Select holiday date" },
             ]}
           />
         ) : (
@@ -211,8 +211,20 @@ export default function TenantHrmPage() {
             fields={
               tab === "attendance"
                 ? [
-                    { name: "date", label: "Date (YYYY-MM-DD)", required: true },
-                    { name: "status", label: "Status", defaultValue: "present" },
+                    { name: "date", label: "Date", type: "date", required: true },
+                    {
+                      name: "status",
+                      label: "Status",
+                      type: "select",
+                      defaultValue: "present",
+                      options: [
+                        { value: "present", label: "Present" },
+                        { value: "late", label: "Late" },
+                        { value: "half_day", label: "Half Day" },
+                        { value: "absent", label: "Absent" },
+                        { value: "on_leave", label: "On Leave" },
+                      ],
+                    },
                   ]
                 : [
                     { name: "month", label: "Month (1-12)", type: "number", required: true, defaultValue: "12" },

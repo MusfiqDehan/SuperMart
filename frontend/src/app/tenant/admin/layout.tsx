@@ -20,12 +20,24 @@ export async function generateMetadata(): Promise<Metadata> {
       default: `${branding.name} — Store Workspace`,
       template: `%s · ${branding.name}`,
     },
+    manifest: branding.pwaInstallable ? "/manifest.webmanifest?surface=workspace" : null,
+    appleWebApp: {
+      capable: branding.pwaInstallable,
+      statusBarStyle: "default",
+      title: `${branding.name} Workspace`,
+    },
     icons: {
       icon: [
         { url: `/api/favicon?format=svg&v=${v}`, type: "image/svg+xml" },
         { url: `/api/favicon?format=png&size=32&v=${v}`, sizes: "32x32", type: "image/png" },
       ],
-      apple: [{ url: `/api/favicon?format=png&size=180&v=${v}`, sizes: "180x180", type: "image/png" }],
+      apple: [
+        {
+          url: `/api/favicon?format=png&size=180&purpose=apple&v=${v}`,
+          sizes: "180x180",
+          type: "image/png",
+        },
+      ],
     },
   };
 }

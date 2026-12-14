@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import {
+  buildOpaqueSuperMartMarkSvg,
   buildSuperMartMarkSvg,
   fetchHostBranding,
   fetchInternalAssetBuffer,
@@ -16,6 +17,13 @@ const ALLOWED_SIZES = new Set([16, 32, 48, 64, 128, 180, 192, 512]);
 export async function GET(request: NextRequest) {
   const url = request.nextUrl;
   const format = url.searchParams.get("format") === "png" ? "png" : "svg";
+  const purposeParam = url.searchParams.get("purpose");
+  const purpose: "standard" | "apple" | "maskable" =
+    purposeParam === "apple"
+      ? "apple"
+      : purposeParam === "maskable"
+      ? "maskable"
+      : "standard";
   const requestedSize = Number(url.searchParams.get("size") || (format === "png" ? 192 : 64));
   const size = ALLOWED_SIZES.has(requestedSize) ? requestedSize : format === "png" ? 192 : 64;
   const colorOverride = url.searchParams.get("color");
@@ -49,15 +57,11 @@ export async function GET(request: NextRequest) {
     if (rawBuf) {
       try {
         const pngSize = format === "png" ? size : 64;
-        const padding = Math.max(2, Math.round(pngSize * 0.08));
+        const padRatio = purpose === "maskable" ? 0.2 : purpose === "apple" ? 0.1 : 0.08;
+        const padding = Math.max(2, Math.round(pngSize * padRatio));
         const inner = Math.max(12, pngSize - padding * 2);
-        const radius = Math.round(pngSize * 0.22);
 
-        const maskSvg = Buffer.from(
-          `<svg width="${pngSize}" height="${pngSize}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="${pngSize}" height="${pngSize}" rx="${radius}" ry="${radius}" fill="#ffffff"/></svg>`
-        );
-
-        const iconPng = await sharp(rawBuf)
+        let pipeline = sharp(rawBuf)
           .resize(inner, inner, {
             fit: "contain",
             background: { r: 255, g: 255, b: 255, alpha: 0 },
@@ -69,9 +73,17 @@ export async function GET(request: NextRequest) {
             right: padding,
             background: { r: 255, g: 255, b: 255, alpha: 1 },
           })
-          .composite([{ input: maskSvg, blend: "dest-in" }])
-          .png({ compressionLevel: 8 })
-          .toBuffer();
+          .flatten({ background: { r: 255, g: 255, b: 255 } });
+
+        if (purpose === "standard") {
+          const radius = Math.round(pngSize * 0.22);
+          const maskSvg = Buffer.from(
+            `<svg width="${pngSize}" height="${pngSize}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="${pngSize}" height="${pngSize}" rx="${radius}" ry="${radius}" fill="#ffffff"/></svg>`
+          );
+          pipeline = pipeline.ensureAlpha().composite([{ input: maskSvg, blend: "dest-in" }]);
+        }
+
+        const iconPng = await pipeline.png({ compressionLevel: 8 }).toBuffer();
 
         return new NextResponse(new Uint8Array(iconPng), {
           status: 200,
@@ -86,7 +98,10 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const svg = buildSuperMartMarkSvg(primaryColor, size);
+  const svg =
+    purpose === "standard"
+      ? buildSuperMartMarkSvg(primaryColor, size)
+      : buildOpaqueSuperMartMarkSvg(primaryColor, size, purpose);
 
   if (format === "png") {
     const pngBuf = await sharp(Buffer.from(svg))

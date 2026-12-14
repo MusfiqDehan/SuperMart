@@ -3,11 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { SuperMartMark } from "@/components/brand/supermart-logo";
 import { authApi } from "@/lib/api/modules/auth.api";
+import { integrationsApi } from "@/lib/api/modules/integrations.api";
+import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
+import { GoogleOAuthButton } from "@/components/integrations/google-oauth-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +22,12 @@ export default function PlatformLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const { data: providers } = useQuery({
+    queryKey: queryKeys.platform.authProviders,
+    queryFn: () => integrationsApi.getPlatformAuthProviders(),
+    retry: false,
+  });
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -83,6 +92,17 @@ export default function PlatformLoginPage() {
             {submitting ? "Authenticating..." : "Sign In to Control Plane"}
           </Button>
         </form>
+
+        {providers?.google_oauth_enabled ? (
+          <div className="mt-4 space-y-3">
+            <div className="relative flex items-center justify-center text-[11px] text-muted-foreground">
+              <span className="w-full border-t border-border" />
+              <span className="bg-card px-2 uppercase">or</span>
+              <span className="w-full border-t border-border" />
+            </div>
+            <GoogleOAuthButton portal="platform" nextPath="/platform/dashboard" />
+          </div>
+        ) : null}
 
         <div className="mt-6 border-t border-border pt-4 text-center text-xs text-muted-foreground">
           <Link href="/" className="hover:text-foreground hover:underline">

@@ -5,10 +5,14 @@ import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { toast } from "sonner";
-import { Download, ExternalLink } from "lucide-react";
+import { Download, ExternalLink, ShieldCheck } from "lucide-react";
 import { ordersApi } from "@/lib/api/modules/orders.api";
 import { queryKeys } from "@/lib/api/query-keys";
 import { useCursorPagination } from "@/lib/hooks/use-cursor-pagination";
+import {
+  SteadFastFraudCheckModal,
+  useSteadFastFraudCheckReady,
+} from "@/components/integrations/steadfast-fraud-check";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { DataTable } from "@/components/dashboard/data-table";
 import { StatusBadge } from "@/components/dashboard/status-badge";
@@ -21,6 +25,9 @@ export default function TenantOrdersPage() {
   const [channel, setChannel] = useState<"online" | "pos">("online");
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [fraudModalOpen, setFraudModalOpen] = useState(false);
+  const [fraudPhone, setFraudPhone] = useState("");
+  const steadfastFraudReady = useSteadFastFraudCheckReady();
   const pager = useCursorPagination(10);
 
   const { data: onlineOrders, isLoading: onlineLoading, isFetching: onlineFetching } = useQuery({
@@ -117,30 +124,51 @@ export default function TenantOrdersPage() {
     {
       id: "actions",
       header: "",
-      cell: ({ row }) => (
-        <div className="flex items-center justify-end gap-1">
-          <Button
-            size="icon"
-            variant="ghost"
-            title="Download PDF Invoice"
-            onClick={() =>
-              ordersApi
-                .downloadOnlineInvoice(
-                  String(row.original.id),
-                  String(row.original.order_number ?? "")
-                )
-                .catch(() => toast.error("Could not download invoice."))
-            }
-          >
-            <Download className="h-4 w-4" />
-          </Button>
-          <Link href={`/dashboard/orders/${String(row.original.id)}`}>
-            <Button size="sm" variant="ghost" className="gap-1">
-              Details <ExternalLink className="h-3.5 w-3.5" />
+      cell: ({ row }) => {
+        const orderPhone = String(
+          row.original.phone ??
+            row.original.customer_phone ??
+            (row.original.shipping_snapshot as Record<string, unknown> | undefined)?.phone ??
+            ""
+        ).trim();
+        return (
+          <div className="flex items-center justify-end gap-1">
+            {steadfastFraudReady && orderPhone ? (
+              <Button
+                size="icon"
+                variant="ghost"
+                title={`SteadFast Fraud Check (${orderPhone})`}
+                onClick={() => {
+                  setFraudPhone(orderPhone);
+                  setFraudModalOpen(true);
+                }}
+              >
+                <ShieldCheck className="h-4 w-4 text-primary" />
+              </Button>
+            ) : null}
+            <Button
+              size="icon"
+              variant="ghost"
+              title="Download PDF Invoice"
+              onClick={() =>
+                ordersApi
+                  .downloadOnlineInvoice(
+                    String(row.original.id),
+                    String(row.original.order_number ?? "")
+                  )
+                  .catch(() => toast.error("Could not download invoice."))
+              }
+            >
+              <Download className="h-4 w-4" />
             </Button>
-          </Link>
-        </div>
-      ),
+            <Link href={`/dashboard/orders/${String(row.original.id)}`}>
+              <Button size="sm" variant="ghost" className="gap-1">
+                Details <ExternalLink className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </div>
+        );
+      },
     },
   ];
 
@@ -185,6 +213,21 @@ export default function TenantOrdersPage() {
         <PageHeader
           title="Orders"
           description="Unified fulfillment queue across online storefront orders and in-store POS receipts."
+          actions={
+            steadfastFraudReady ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setFraudPhone("");
+                  setFraudModalOpen(true);
+                }}
+                className="gap-1.5"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-primary" /> Customer Fraud Check
+              </Button>
+            ) : null
+          }
         />
 
         <div className="flex flex-wrap items-center gap-2">
@@ -246,15 +289,21 @@ export default function TenantOrdersPage() {
                 className="w-40"
               >
                 <option value="">All statuses</option>
-                <option value="pending">Pending</option>
+                <option value="pending_payment">Pending Payment</option>
+                <option value="pending_verification">Pending Verification</option>
                 <option value="confirmed">Confirmed</option>
-                <option value="processing">Processing</option>
-                <option value="shipped">Shipped</option>
-                <option value="delivered">Delivered</option>
+                <option value="fulfilling">Fulfilling</option>
+                <option value="fulfilled">Fulfilled</option>
                 <option value="cancelled">Cancelled</option>
               </Select>
             ) : null
           }
+        />
+
+        <SteadFastFraudCheckModal
+          open={fraudModalOpen}
+          initialPhone={fraudPhone}
+          onClose={() => setFraudModalOpen(false)}
         />
       </div>
     </TenantPermissionGate>

@@ -4,10 +4,14 @@ import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { toast } from "sonner";
-import { Check, X } from "lucide-react";
+import { Check, ShieldCheck, X } from "lucide-react";
 import { customersApi } from "@/lib/api/modules/customers.api";
 import { queryKeys } from "@/lib/api/query-keys";
 import { useCursorPagination } from "@/lib/hooks/use-cursor-pagination";
+import {
+  SteadFastFraudCheckModal,
+  useSteadFastFraudCheckReady,
+} from "@/components/integrations/steadfast-fraud-check";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { DataTable } from "@/components/dashboard/data-table";
 import { StatusBadge } from "@/components/dashboard/status-badge";
@@ -19,6 +23,9 @@ export default function TenantCustomersPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<"storefront" | "pos" | "reviews">("storefront");
   const [search, setSearch] = useState("");
+  const [fraudModalOpen, setFraudModalOpen] = useState(false);
+  const [fraudPhone, setFraudPhone] = useState("");
+  const steadfastFraudReady = useSteadFastFraudCheckReady();
   const pager = useCursorPagination(10);
 
   const { data: sfCustomers, isLoading: sfLoading, isFetching: sfFetching } = useQuery({
@@ -85,6 +92,33 @@ export default function TenantCustomersPage() {
         </span>
       ),
     },
+    ...(steadfastFraudReady
+      ? [
+          {
+            id: "fraud_check",
+            header: "",
+            cell: ({ row }) => {
+              const phone = String(row.original.phone ?? "").trim();
+              if (!phone) return null;
+              return (
+                <div className="flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setFraudPhone(phone);
+                      setFraudModalOpen(true);
+                    }}
+                    className="gap-1.5 text-xs text-primary"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" /> Fraud Check
+                  </Button>
+                </div>
+              );
+            },
+          } satisfies ColumnDef<Record<string, unknown>>,
+        ]
+      : []),
   ];
 
   const reviewCols: ColumnDef<Record<string, unknown>>[] = [
@@ -142,6 +176,21 @@ export default function TenantCustomersPage() {
         <PageHeader
           title="Customers & Reviews"
           description="Manage storefront shoppers, POS directory profiles, and customer review moderation."
+          actions={
+            steadfastFraudReady ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setFraudPhone("");
+                  setFraudModalOpen(true);
+                }}
+                className="gap-1.5"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-primary" /> SteadFast Fraud Check
+              </Button>
+            ) : null
+          }
         />
 
         <div className="flex flex-wrap gap-2">
@@ -226,6 +275,12 @@ export default function TenantCustomersPage() {
           }
           searchPlaceholder="Search customers..."
           emptyTitle="No records found"
+        />
+
+        <SteadFastFraudCheckModal
+          open={fraudModalOpen}
+          initialPhone={fraudPhone}
+          onClose={() => setFraudModalOpen(false)}
         />
       </div>
     </TenantPermissionGate>
