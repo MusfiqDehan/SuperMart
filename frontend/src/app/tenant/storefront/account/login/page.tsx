@@ -3,9 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { storefrontApi } from "@/lib/api/modules/storefront.api";
+import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
+import { GoogleOAuthButton } from "@/components/integrations/google-oauth-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,6 +18,12 @@ export default function CustomerLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const { data: sfConfig } = useQuery({
+    queryKey: queryKeys.ecommerce.config,
+    queryFn: () => storefrontApi.getConfig(),
+    retry: false,
+  });
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -50,6 +59,16 @@ export default function CustomerLoginPage() {
             {submitting ? "Signing in..." : "Sign In"}
           </Button>
         </form>
+        {Boolean(sfConfig?.google_oauth_enabled) ? (
+          <div className="mt-4 space-y-3">
+            <div className="relative flex items-center justify-center text-[11px] text-muted-foreground">
+              <span className="w-full border-t border-border" />
+              <span className="bg-card px-2 uppercase">or</span>
+              <span className="w-full border-t border-border" />
+            </div>
+            <GoogleOAuthButton portal="storefront" nextPath="/account/orders" />
+          </div>
+        ) : null}
         <div className="mt-5 flex justify-between text-xs text-muted-foreground">
           <Link href="/account/register" className="text-primary hover:underline">Create account</Link>
           <Link href="/account/forgot-password" className="hover:underline">Forgot password?</Link>
