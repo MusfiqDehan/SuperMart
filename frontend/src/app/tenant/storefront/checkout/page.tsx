@@ -1,22 +1,36 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Lock, Truck, WifiOff } from "lucide-react";
+import { Copy, Lock, Truck, WifiOff } from "lucide-react";
 import { storefrontApi } from "@/lib/api/modules/storefront.api";
 import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
 import { useStorefrontContext } from "@/components/storefront/storefront-shell";
 import { useStorefrontCartStore } from "@/stores/storefront-cart.store";
 import { CheckoutSummary } from "@/themes/shared/commerce-primitives";
+import { PluginBrandIcon } from "@/components/integrations/plugin-brand-icon";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/utils/format";
+
+interface PaymentMethodOption {
+  id: "cod" | "sslcommerz" | "stripe" | "bkash_merchant" | "bkash_personal";
+  label: string;
+  description: string;
+  meta?: {
+    phone_number?: string;
+    account_type?: string;
+    extra_charge_percent?: string;
+    instructions?: string;
+    qr_image_url?: string | null;
+  };
+}
 
 export default function StorefrontCheckoutPage() {
   const router = useRouter();
@@ -30,8 +44,15 @@ export default function StorefrontCheckoutPage() {
   const [city, setCity] = useState("");
   const [notes, setNotes] = useState("");
   const [shippingMethodId, setShippingMethodId] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"cod" | "sslcommerz">("cod");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodOption["id"]>("cod");
+  const [bkashSenderNumber, setBkashSenderNumber] = useState("");
+  const [bkashTrxId, setBkashTrxId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const { data: liveConfig } = useQuery({
+    queryKey: queryKeys.ecommerce.config,
+    queryFn: () => storefrontApi.getConfig(),
+  });
 
   const { data: shippingData } = useQuery({
     queryKey: queryKeys.ecommerce.shippingMethods,
@@ -44,16 +65,48 @@ export default function StorefrontCheckoutPage() {
     retry: false,
   });
 
+  const paymentMethods = useMemo<PaymentMethodOption[]>(
+    () =>
+      Array.isArray(liveConfig?.enabled_payment_methods)
+        ? (liveConfig.enabled_payment_methods as PaymentMethodOption[])
+        : [
+            {
+              id: "cod",
+              label: "Cash on Delivery",
+              description: "Pay when your order arrives",
+            },
+          ],
+    [liveConfig]
+  );
+
+  useEffect(() => {
+    const first = paymentMethods[0];
+    if (first && !paymentMethods.some((m) => m.id === paymentMethod)) {
+      setPaymentMethod(first.id);
+    }
+  }, [paymentMethods, paymentMethod]);
+
+  const selectedPayment = paymentMethods.find((m) => m.id === paymentMethod);
   const shippingMethods = shippingData?.items ?? [];
   const selectedMethod =
     shippingMethods.find((m) => String(m.id) === shippingMethodId) ?? shippingMethods[0];
   const subtotal = items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
-  const rawFee = Number(selectedMethod?.flat_fee ?? 0);
+  const rawFee = Number(selectedMethod?.price ?? selectedMethod?.flat_fee ?? 0);
   const freeAbove =
     selectedMethod?.free_above !== null && selectedMethod?.free_above !== undefined
       ? Number(selectedMethod.free_above)
       : null;
   const shippingFee = freeAbove !== null && subtotal >= freeAbove ? 0 : rawFee;
+
+  const bkashFeePct =
+    paymentMethod === "bkash_personal"
+      ? Number(selectedPayment?.meta?.extra_charge_percent ?? 0)
+      : 0;
+  const bkashExtraFee =
+    bkashFeePct > 0
+      ? Math.round(((subtotal + shippingFee) * bkashFeePct) / 100 * 100) / 100
+      : 0;
+  const payableTotal = subtotal + shippingFee + bkashExtraFee;
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -65,10 +118,15 @@ export default function StorefrontCheckoutPage() {
       toast.error("Your cart is empty.");
       return;
     }
+    if (paymentMethod === "bkash_personal") {
+      if (!bkashSenderNumber.trim() || !bkashTrxId.trim()) {
+        toast.error("Please enter your bKash Sender Number and Transaction ID (TrxID).");
+        return;
+      }
+    }
 
     setSubmitting(true);
     try {
-      // Sync local cart to server before checkout so quantities and pricing are authoritative
       await storefrontApi.syncOfflineCart(
         items.map((i) => ({
           product_id: i.productId,
@@ -83,15 +141,23 @@ export default function StorefrontCheckoutPage() {
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
       const res = await storefrontApi.checkout({
-        customer_name: customerName,
-        customer_email: customerEmail,
-        customer_phone: customerPhone,
-        shipping_address: `${shippingAddress}${city ? `, ${city}` : ""}`,
+        email: customerEmail,
+        phone: customerPhone,
+        shipping: {
+          full_name: customerName,
+          phone: customerPhone,
+          line1: shippingAddress,
+          city,
+          notes,
+        },
         shipping_method_id: selectedMethod ? String(selectedMethod.id) : undefined,
         payment_method: paymentMethod,
         coupon_code: couponCode || undefined,
-        notes,
         idempotency_key: idempotencyKey,
+        bkash_sender_number:
+          paymentMethod === "bkash_personal" ? bkashSenderNumber.trim() : undefined,
+        bkash_trx_id:
+          paymentMethod === "bkash_personal" ? bkashTrxId.trim() : undefined,
       });
 
       const gatewayUrl = res.gateway_url ?? res.payment_url ?? res.redirect_url;
@@ -106,10 +172,15 @@ export default function StorefrontCheckoutPage() {
           (res.order as Record<string, unknown> | undefined)?.order_number ??
           ""
       );
+      const orderStatus = String(res.status ?? "confirmed");
       clear();
-      toast.success("Order confirmed!");
+      toast.success(
+        orderStatus === "pending_verification"
+          ? "Order placed! Awaiting bKash TrxID verification."
+          : "Order confirmed!"
+      );
       router.push(
-        `/store/order?order=${encodeURIComponent(orderNumber)}&status=confirmed`
+        `/store/order?order=${encodeURIComponent(orderNumber)}&status=${encodeURIComponent(orderStatus)}`
       );
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Checkout could not be completed.");
@@ -156,7 +227,7 @@ export default function StorefrontCheckoutPage() {
                       key={String(addr.id)}
                       type="button"
                       onClick={() => {
-                        setShippingAddress(String(addr.address_line1 ?? addr.street ?? ""));
+                        setShippingAddress(String(addr.line1 ?? addr.address_line1 ?? addr.street ?? ""));
                         setCity(String(addr.city ?? ""));
                       }}
                       className="rounded-lg border border-border bg-surface-subtle px-3 py-1.5 text-xs hover:border-primary"
@@ -218,7 +289,7 @@ export default function StorefrontCheckoutPage() {
                         </div>
                       </div>
                       <span className="font-mono font-semibold">
-                        {formatMoney(Number(m.flat_fee ?? 0), config.currency)}
+                        {formatMoney(Number(m.price ?? m.flat_fee ?? 0), config.currency)}
                       </span>
                     </label>
                   );
@@ -231,32 +302,117 @@ export default function StorefrontCheckoutPage() {
             <CardHeader>
               <CardTitle>4. Payment Method</CardTitle>
             </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-2">
-              {(
-                [
-                  ["cod", "Cash on Delivery", "Pay when your groceries arrive"],
-                  ["sslcommerz", "Online Payment (SSLCommerz)", "Cards, Mobile Banking & Net Banking"],
-                ] as const
-              ).map(([id, label, desc]) => (
-                <label
-                  key={id}
-                  className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm ${
-                    paymentMethod === id ? "border-primary bg-primary-soft/30" : "border-border"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="payment_method"
-                    checked={paymentMethod === id}
-                    onChange={() => setPaymentMethod(id)}
-                    className="mt-1"
-                  />
-                  <div>
-                    <p className="font-semibold text-foreground">{label}</p>
-                    <p className="text-xs text-muted-foreground">{desc}</p>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {paymentMethods.map((method) => (
+                  <label
+                    key={method.id}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm transition-colors ${
+                      paymentMethod === method.id
+                        ? "border-primary bg-primary-soft/30"
+                        : "border-border hover:bg-surface-subtle/40"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="payment_method"
+                      checked={paymentMethod === method.id}
+                      onChange={() => setPaymentMethod(method.id)}
+                      className="mt-1"
+                    />
+                    {method.id !== "cod" ? (
+                      <PluginBrandIcon slug={method.id} size="sm" />
+                    ) : null}
+                    <div>
+                      <p className="font-semibold text-foreground">{method.label}</p>
+                      <p className="text-xs text-muted-foreground">{method.description}</p>
+                    </div>
+                  </label>
+                ))}
+              </div>
+
+              {/* bKash Personal Send Money Instructions + TrxID Form */}
+              {paymentMethod === "bkash_personal" && selectedPayment?.meta ? (
+                <div className="rounded-xl border border-pink-500/30 bg-pink-500/5 p-4 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="space-y-1.5 text-xs">
+                      <p className="font-semibold text-pink-700 dark:text-pink-400 uppercase tracking-wider text-[11px]">
+                        bKash {selectedPayment.meta.account_type === "agent" ? "Agent (Cash Out)" : "Personal (Send Money)"}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-base font-bold text-foreground">
+                          {selectedPayment.meta.phone_number}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(
+                              selectedPayment.meta?.phone_number ?? ""
+                            );
+                            toast.success("bKash number copied!");
+                          }}
+                          className="h-7 gap-1 px-2 text-xs"
+                        >
+                          <Copy className="h-3 w-3" /> Copy
+                        </Button>
+                      </div>
+                      <p className="text-muted-foreground">
+                        Send exact amount{" "}
+                        <strong className="font-mono text-foreground">
+                          {formatMoney(payableTotal, config.currency)}
+                        </strong>
+                        {bkashExtraFee > 0
+                          ? ` (includes ${bkashFeePct}% fee: ${formatMoney(bkashExtraFee, config.currency)})`
+                          : ""}
+                      </p>
+                      {selectedPayment.meta.instructions ? (
+                        <p className="text-muted-foreground pt-1">
+                          {selectedPayment.meta.instructions}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    {selectedPayment.meta.qr_image_url ? (
+                      <img
+                        src={selectedPayment.meta.qr_image_url}
+                        alt="Scan bKash QR"
+                        className="h-24 w-24 rounded-lg border border-border bg-white p-1 object-contain"
+                      />
+                    ) : null}
                   </div>
-                </label>
-              ))}
+
+                  <div className="grid gap-3 border-t border-pink-500/20 pt-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="bkash-sender" className="text-xs">
+                        Your bKash Sender Number *
+                      </Label>
+                      <Input
+                        id="bkash-sender"
+                        required
+                        value={bkashSenderNumber}
+                        onChange={(e) => setBkashSenderNumber(e.target.value)}
+                        placeholder="017XXXXXXXX"
+                        className="font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="bkash-trx" className="text-xs">
+                        bKash Transaction ID (TrxID) *
+                      </Label>
+                      <Input
+                        id="bkash-trx"
+                        required
+                        value={bkashTrxId}
+                        onChange={(e) => setBkashTrxId(e.target.value)}
+                        placeholder="e.g. 9G5H2K8P1Q"
+                        className="font-mono uppercase"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         </div>
@@ -264,12 +420,22 @@ export default function StorefrontCheckoutPage() {
         <div className="space-y-4 lg:col-span-4">
           <CheckoutSummary
             subtotal={subtotal}
-            shipping={shippingFee}
+            shipping={shippingFee + bkashExtraFee}
             currency={config.currency}
           />
-          <Button type="submit" size="lg" disabled={submitting || items.length === 0} className="w-full gap-2">
+          {bkashExtraFee > 0 ? (
+            <p className="text-right text-xs text-muted-foreground">
+              Includes bKash {bkashFeePct}% cash-out fee ({formatMoney(bkashExtraFee, config.currency)})
+            </p>
+          ) : null}
+          <Button
+            type="submit"
+            size="lg"
+            disabled={submitting || items.length === 0}
+            className="w-full gap-2"
+          >
             <Lock className="h-4 w-4" />
-            {submitting ? "Confirming order..." : "Place Order"}
+            {submitting ? "Processing order..." : "Place Order"}
           </Button>
           <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
             <WifiOff className="h-3.5 w-3.5" />
