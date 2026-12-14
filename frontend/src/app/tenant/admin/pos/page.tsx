@@ -2,10 +2,17 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Minus, Plus, Search, ShoppingCart, Trash2 } from "lucide-react";
+import { ArrowLeft, LogOut, Minus, Plus, Search, ShoppingCart, Trash2 } from "lucide-react";
 import { posApi } from "@/lib/api/modules/pos.api";
+import { authApi } from "@/lib/api/modules/auth.api";
+import { tenantsApi } from "@/lib/api/modules/tenants.api";
+import { useTenantAccess } from "@/lib/auth/use-tenant-access";
+import { canAccessBackofficeDashboard } from "@/lib/auth/workspace-landing";
+import { clearPrivateCachesOnLogout } from "@/lib/pwa/register-sw";
+import { PwaInstallButton } from "@/components/pwa/install-prompt";
 import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
 import { Button } from "@/components/ui/button";
@@ -24,10 +31,32 @@ interface PosCartLine {
 }
 
 export default function WebPosTerminalPage() {
+  const router = useRouter();
   const queryClient = useQueryClient();
+  const { access, hasFeature } = useTenantAccess();
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<PosCartLine[]>([]);
   const [paymentMethod, setPaymentMethod] = useState("cash");
+
+  const { data: branding } = useQuery({
+    queryKey: queryKeys.tenant.branding,
+    queryFn: () => tenantsApi.getBranding(),
+    enabled: Boolean(access),
+    staleTime: 2 * 60_000,
+  });
+
+  const showDashboardBack = canAccessBackofficeDashboard(access);
+
+  async function handleLogout() {
+    try {
+      await authApi.tenantLogout();
+    } catch {
+      // ignore network failure
+    }
+    await clearPrivateCachesOnLogout();
+    queryClient.clear();
+    router.push("/login");
+  }
 
   const { data: productsData, isLoading } = useQuery({
     queryKey: queryKeys.pos.products({ search }),
@@ -93,15 +122,35 @@ export default function WebPosTerminalPage() {
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <header className="flex h-14 items-center justify-between border-b border-border bg-card px-4">
         <div className="flex items-center gap-3">
-          <Link
-            href="/dashboard/overview"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-subtle"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
-          </Link>
-          <span className="font-heading text-base font-bold">Web POS Terminal</span>
+          {showDashboardBack ? (
+            <Link
+              href="/dashboard/overview"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-subtle"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Dashboard
+            </Link>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleLogout()}
+              className="gap-1.5 text-xs"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Sign Out
+            </Button>
+          )}
+          <span className="font-heading text-base font-bold">
+            {branding?.name ? `${branding.name} POS` : "Web POS Terminal"}
+          </span>
         </div>
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex items-center gap-2 text-xs">
+          <PwaInstallButton
+            surface="workspace"
+            appName={`${branding?.name || "Store"} Workspace`}
+            enabled={hasFeature("pwa_installable")}
+            variant="header"
+          />
           <Badge variant="success">
             Today: {formatMoney(Number(todaySummary?.total_sales ?? todaySummary?.revenue ?? 0))}
           </Badge>
