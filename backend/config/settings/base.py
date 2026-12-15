@@ -113,6 +113,7 @@ SHOW_PUBLIC_IF_NO_TENANT_FOUND = os.environ.get(
 MIDDLEWARE = [
     "apps.tenancy.middleware.MobileAwareTenantMainMiddleware",
     "apps.tenancy.middleware.TenantReadOnlyMiddleware",
+    "shared.middleware.request_context.RequestContextMiddleware",
     "shared.middleware.timezone.TimezoneMiddleware",
     "shared.middleware.timing.TimingMiddleware",
     "corsheaders.middleware.CorsMiddleware",
@@ -364,6 +365,8 @@ DEFAULT_FILE_STORAGE = "django.core.files.storage.FileSystemStorage"
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://redis:6379/0")
 CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://redis:6379/1")
 CELERY_TASK_TRACK_STARTED = True
+CELERY_WORKER_SEND_TASK_EVENTS = True
+CELERY_TASK_SEND_SENT_EVENT = True
 CELERY_TASK_TIME_LIMIT = int(os.environ.get("CELERY_TASK_TIME_LIMIT", "300"))
 CELERY_TASK_SOFT_TIME_LIMIT = int(os.environ.get("CELERY_TASK_SOFT_TIME_LIMIT", "240"))
 CELERY_BEAT_SCHEDULE = {
@@ -374,6 +377,10 @@ CELERY_BEAT_SCHEDULE = {
     "expire-storefront-orders": {
         "task": "apps.ecommerce.tasks.expire_pending_storefront_orders",
         "schedule": timedelta(minutes=5),
+    },
+    "dispatch-due-meta-scheduled-posts": {
+        "task": "apps.integrations.tasks.dispatch_due_meta_scheduled_posts",
+        "schedule": timedelta(seconds=60),
     },
 }
 
@@ -613,12 +620,40 @@ DEFAULT_FROM_EMAIL = os.environ.get(
     "DEFAULT_FROM_EMAIL", os.environ.get("EMAIL_HOST_USER", "noreply@example.com")
 )
 
-LOGGING = {
-    "version": 1,
-    "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "root": {"handlers": ["console"], "level": "INFO"},
-}
+# Observability (OpenTelemetry, structlog, Sentry, Prometheus)
+OBSERVABILITY_SERVICE_NAME = (
+    os.environ.get("OTEL_SERVICE_NAME", "supermart-backend").strip()
+    or "supermart-backend"
+)
+LOG_FORMAT = os.environ.get("LOG_FORMAT", "json").strip().lower()
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").strip().upper()
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "").strip()
+SENTRY_ENVIRONMENT = (
+    os.environ.get("SENTRY_ENVIRONMENT")
+    or os.environ.get("DEPLOY_ENV")
+    or "local"
+).strip()
+SENTRY_RELEASE = (
+    os.environ.get("SENTRY_RELEASE")
+    or os.environ.get("IMAGE_TAG")
+    or "dev"
+).strip()
+GRAFANA_BASE_URL = (
+    os.environ.get("GRAFANA_BASE_URL", "https://grafana.musfiqdehan.com")
+    .strip()
+    .rstrip("/")
+)
+PROMETHEUS_URL = (
+    os.environ.get("PROMETHEUS_URL", "http://prometheus:9090").strip().rstrip("/")
+)
+
+from shared.observability.logging import (  # noqa: E402
+    build_logging_config,
+    configure_structlog,
+)
+
+configure_structlog(json_logs=LOG_FORMAT != "console")
+LOGGING = build_logging_config(json_logs=LOG_FORMAT != "console", level=LOG_LEVEL)
 
 # Django Channels (WebSockets over existing Redis)
 _channels_redis_url = (
