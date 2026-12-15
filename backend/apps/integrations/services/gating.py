@@ -11,14 +11,21 @@ from apps.billing.models import Package, PackageFeature, TenantProductSubscripti
 from apps.billing.services.features import _parse_override_entry, resolve_tenant_feature_keys
 from apps.integrations.models import PlatformIntegrationConfig, TenantIntegrationConfig
 from apps.integrations.registry import (
+    META_CHILD_SLUGS,
     PLUGIN_DEFINITIONS,
     SLUG_BKASH_MERCHANT,
     SLUG_BKASH_PERSONAL,
+    SLUG_FACEBOOK_PAGE,
     SLUG_GMAIL_SMTP,
     SLUG_GOOGLE_OAUTH,
+    SLUG_INSTAGRAM,
+    SLUG_META_OAUTH,
+    SLUG_META_SUITE,
     SLUG_PATHAO,
     SLUG_SSLCOMMERZ,
     SLUG_STEADFAST,
+    SLUG_THREADS,
+    SLUG_WHATSAPP,
     PluginDefinition,
     get_plugin_definition,
 )
@@ -33,14 +40,18 @@ from shared.cache.helpers import invalidate_tenant_features
 
 
 def is_plugin_entitled_for_tenant(tenant: Tenant | None, slug: str) -> bool:
-    """Return True iff Layers 1-3 grant BOTH parent `integrations` and `integration_<slug>`."""
+    """Return True iff Layers 1-3 grant `integrations`, parent suite (if any), and `integration_<slug>`."""
     if tenant is None:
         return False
     plugin = get_plugin_definition(slug)
     if plugin is None:
         return False
     enabled = get_tenant_enabled_feature_keys(tenant)
-    return "integrations" in enabled and plugin.feature_key in enabled
+    if "integrations" not in enabled or plugin.feature_key not in enabled:
+        return False
+    if plugin.parent_feature_key and plugin.parent_feature_key not in enabled:
+        return False
+    return True
 
 
 def get_entitled_plugins_for_tenant(tenant: Tenant | None) -> list[PluginDefinition]:
@@ -50,9 +61,16 @@ def get_entitled_plugins_for_tenant(tenant: Tenant | None) -> list[PluginDefinit
     enabled = get_tenant_enabled_feature_keys(tenant)
     if "integrations" not in enabled:
         return []
-    return [
-        plugin for plugin in PLUGIN_DEFINITIONS if plugin.feature_key in enabled
-    ]
+    result: list[PluginDefinition] = []
+    for plugin in PLUGIN_DEFINITIONS:
+        if not plugin.supports_tenant_config:
+            continue
+        if plugin.feature_key not in enabled:
+            continue
+        if plugin.parent_feature_key and plugin.parent_feature_key not in enabled:
+            continue
+        result.append(plugin)
+    return result
 
 
 def get_platform_config(slug: str) -> PlatformIntegrationConfig | None:
@@ -62,6 +80,69 @@ def get_platform_config(slug: str) -> PlatformIntegrationConfig | None:
 
 def get_tenant_config(slug: str) -> TenantIntegrationConfig | None:
     return TenantIntegrationConfig.objects.filter(slug=slug).first()
+
+
+def resolve_meta_app_credentials(channel_slug: str = SLUG_META_SUITE) -> dict[str, Any]:
+    """Resolve effective Platform Meta App credentials for a Meta channel or Meta OAuth.
+
+    Child plugins (and `meta_oauth`) inherit `meta_suite` credentials by default when
+    `use_shared_meta_app` is True, or use their own Platform override when False.
+    """
+    with schema_context(get_public_schema_name()):
+        suite_cfg = PlatformIntegrationConfig.objects.filter(slug=SLUG_META_SUITE).first()
+        suite_pub = (suite_cfg.public_config or {}) if suite_cfg else {}
+        suite_sec = suite_cfg.get_secrets() if suite_cfg else {}
+
+        chan_cfg = (
+            PlatformIntegrationConfig.objects.filter(slug=channel_slug).first()
+            if channel_slug != SLUG_META_SUITE
+            else None
+        )
+        chan_pub = (chan_cfg.public_config or {}) if chan_cfg else {}
+        chan_sec = chan_cfg.get_secrets() if chan_cfg else {}
+
+        use_shared = True if channel_slug == SLUG_META_SUITE else bool(
+            chan_pub.get("use_shared_meta_app", True)
+        )
+
+        if use_shared:
+            app_id = str(suite_pub.get("app_id") or "").strip()
+            app_secret = str(suite_sec.get("app_secret") or "").strip()
+            threads_app_id = str(suite_pub.get("threads_app_id") or "").strip()
+            threads_app_secret = str(suite_sec.get("threads_app_secret") or "").strip()
+            verify_token = str(suite_sec.get("webhook_verify_token") or "").strip()
+            is_enabled = bool(
+                (suite_cfg.is_enabled if suite_cfg else False)
+                if channel_slug == SLUG_META_SUITE
+                else (
+                    (chan_cfg.is_enabled if chan_cfg else True)
+                    and (suite_cfg.is_enabled if suite_cfg else False)
+                )
+            )
+        else:
+            app_id = str(chan_pub.get("app_id") or "").strip()
+            app_secret = str(chan_sec.get("app_secret") or "").strip()
+            threads_app_id = str(chan_pub.get("threads_app_id") or "").strip()
+            threads_app_secret = str(chan_sec.get("threads_app_secret") or "").strip()
+            verify_token = str(
+                chan_sec.get("webhook_verify_token")
+                or suite_sec.get("webhook_verify_token")
+                or ""
+            ).strip()
+            is_enabled = bool(chan_cfg.is_enabled if chan_cfg else False)
+
+        return {
+            "is_enabled": is_enabled,
+            "use_shared_meta_app": use_shared,
+            "app_id": app_id,
+            "app_secret": app_secret,
+            "threads_app_id": threads_app_id,
+            "threads_app_secret": threads_app_secret,
+            "webhook_verify_token": verify_token,
+            "graph_api_version": str(suite_pub.get("graph_api_version") or "v21.0").strip()
+            or "v21.0",
+            "whatsapp_config_id": str(suite_pub.get("whatsapp_config_id") or "").strip(),
+        }
 
 
 def _config_has_required_credentials(
@@ -80,6 +161,20 @@ def _config_has_required_credentials(
             platform_cfg = get_platform_config(SLUG_GOOGLE_OAUTH)
             return _config_has_required_credentials(plugin, platform_cfg, is_platform=True)
         return bool(str(pub.get("client_id", "")).strip() and sec.get("client_secret"))
+    if plugin.slug == SLUG_META_OAUTH:
+        if is_platform:
+            creds = resolve_meta_app_credentials(SLUG_META_OAUTH)
+            return bool(creds["app_id"] and creds["app_secret"])
+        use_platform = pub.get("use_platform_credentials", True)
+        if use_platform:
+            creds = resolve_meta_app_credentials(SLUG_META_OAUTH)
+            return bool(creds["is_enabled"] and creds["app_id"] and creds["app_secret"])
+        return bool(str(pub.get("app_id", "")).strip() and sec.get("app_secret"))
+    if plugin.slug in META_CHILD_SLUGS and is_platform:
+        creds = resolve_meta_app_credentials(plugin.slug)
+        if plugin.slug == SLUG_THREADS:
+            return bool(creds["threads_app_id"] and creds["threads_app_secret"])
+        return bool(creds["app_id"] and creds["app_secret"])
     fields = plugin.platform_fields if is_platform else plugin.tenant_fields
     for f in fields:
         if not f.required:
@@ -272,7 +367,9 @@ def get_platform_plugin_list() -> list[dict[str, Any]]:
             enabled_tenant_count = sum(
                 1
                 for keys in tenant_enabled_sets.values()
-                if "integrations" in keys and plugin.feature_key in keys
+                if "integrations" in keys
+                and plugin.feature_key in keys
+                and (not plugin.parent_feature_key or plugin.parent_feature_key in keys)
             )
             override_count = sum(
                 1
@@ -361,6 +458,7 @@ def get_platform_plugin_detail(
             effective_enabled = (
                 "integrations" in effective_keys
                 and plugin.feature_key in effective_keys
+                and (not plugin.parent_feature_key or plugin.parent_feature_key in effective_keys)
             )
             tenant_rows.append(
                 {
@@ -396,25 +494,28 @@ def update_platform_plugin_access(
     global_enabled: bool | None = None,
     package_ids: list[str] | None = None,
     tenant_overrides: dict[str, str | bool | None] | None = None,
+    cascade_children: bool = False,
 ) -> dict[str, Any]:
     """Update global availability, package entitlements, and/or per-tenant overrides."""
     plugin = get_plugin_definition(slug)
     if plugin is None:
         raise ValueError(f"Unknown plugin '{slug}'.")
 
-    audit_changes: dict[str, Any] = {"slug": slug, "feature_key": plugin.feature_key}
+    target_plugins = [plugin]
+    if cascade_children and slug == SLUG_META_SUITE:
+        for child_slug in META_CHILD_SLUGS:
+            cdef = get_plugin_definition(child_slug)
+            if cdef is not None:
+                target_plugins.append(cdef)
+
+    audit_changes: dict[str, Any] = {
+        "slug": slug,
+        "feature_key": plugin.feature_key,
+        "cascade_children": bool(cascade_children),
+    }
     invalidate_all = False
 
     with schema_context(get_public_schema_name()):
-        feat, _ = Feature.objects.get_or_create(
-            key=plugin.feature_key,
-            defaults={
-                "name": plugin.name,
-                "description": "Integrations",
-                "is_system": True,
-                "scope": "tenant",
-            },
-        )
         hub_feat, _ = Feature.objects.get_or_create(
             key="integrations",
             defaults={
@@ -424,14 +525,42 @@ def update_platform_plugin_access(
                 "scope": "tenant",
             },
         )
+        suite_feat = None
+        if plugin.parent_feature_key:
+            suite_feat, _ = Feature.objects.get_or_create(
+                key=plugin.parent_feature_key,
+                defaults={
+                    "name": "Meta Business Suite (All Channels)",
+                    "description": "Integrations",
+                    "is_system": True,
+                    "scope": "tenant",
+                },
+            )
+
+        target_feats: list[Feature] = []
+        for tp in target_plugins:
+            f_obj, _ = Feature.objects.get_or_create(
+                key=tp.feature_key,
+                defaults={
+                    "name": tp.name,
+                    "description": "Integrations",
+                    "is_system": True,
+                    "scope": "tenant",
+                },
+            )
+            target_feats.append(f_obj)
 
         if global_enabled is not None:
-            feat.is_enabled = bool(global_enabled)
-            feat.save(update_fields=["is_enabled", "updated_at"])
-            # Ensure hub parent is enabled when turning on a plugin globally
+            for f_obj in target_feats:
+                f_obj.is_enabled = bool(global_enabled)
+                f_obj.save(update_fields=["is_enabled", "updated_at"])
+            # Ensure hub parent (and parent suite if any) is enabled when turning on globally
             if global_enabled and not hub_feat.is_enabled:
                 hub_feat.is_enabled = True
                 hub_feat.save(update_fields=["is_enabled", "updated_at"])
+            if global_enabled and suite_feat is not None and not suite_feat.is_enabled:
+                suite_feat.is_enabled = True
+                suite_feat.save(update_fields=["is_enabled", "updated_at"])
             audit_changes["global_enabled"] = bool(global_enabled)
             invalidate_all = True
 
@@ -439,25 +568,29 @@ def update_platform_plugin_access(
             wanted = {str(pid) for pid in package_ids}
             for pkg in Package.objects.filter(is_active=True):
                 pid_str = str(pkg.id)
-                existing_pf = PackageFeature.all_objects.filter(
-                    package=pkg, feature=feat
-                ).first()
-                if pid_str in wanted:
-                    if existing_pf is None:
-                        PackageFeature.objects.create(package=pkg, feature=feat)
-                    elif existing_pf.is_deleted:
-                        existing_pf.restore()
-                    # Also ensure parent `integrations` is attached to any package with a plugin
-                    hub_pf = PackageFeature.all_objects.filter(
-                        package=pkg, feature=hub_feat
+                for f_obj in target_feats:
+                    existing_pf = PackageFeature.all_objects.filter(
+                        package=pkg, feature=f_obj
                     ).first()
-                    if hub_pf is None:
-                        PackageFeature.objects.create(package=pkg, feature=hub_feat)
-                    elif hub_pf.is_deleted:
-                        hub_pf.restore()
-                else:
-                    if existing_pf is not None and not existing_pf.is_deleted:
-                        existing_pf.delete()
+                    if pid_str in wanted:
+                        if existing_pf is None:
+                            PackageFeature.objects.create(package=pkg, feature=f_obj)
+                        elif existing_pf.is_deleted:
+                            existing_pf.restore()
+                        # Ensure parent `integrations` & parent suite (if any) are attached
+                        for parent_f in (hub_feat, suite_feat):
+                            if parent_f is None:
+                                continue
+                            pf = PackageFeature.all_objects.filter(
+                                package=pkg, feature=parent_f
+                            ).first()
+                            if pf is None:
+                                PackageFeature.objects.create(package=pkg, feature=parent_f)
+                            elif pf.is_deleted:
+                                pf.restore()
+                    else:
+                        if existing_pf is not None and not existing_pf.is_deleted:
+                            existing_pf.delete()
             audit_changes["package_ids"] = sorted(wanted)
             invalidate_all = True
 
@@ -467,19 +600,24 @@ def update_platform_plugin_access(
                 tenant = Tenant.objects.filter(id=tenant_id).first()
                 if tenant is None:
                     continue
+                patch_map: dict[str, bool | None] = {}
                 if mode in (None, "inherit", ""):
-                    patch_tenant_feature_overrides(tenant, {plugin.feature_key: None})
+                    for tp in target_plugins:
+                        patch_map[tp.feature_key] = None
                     override_summary[str(tenant.id)] = "inherit"
                 elif mode in (True, "enable", "true"):
-                    # Enable BOTH the plugin key AND the parent `integrations` key
-                    # so a tenant on Essential plan immediately gains access to the hub.
-                    patch_tenant_feature_overrides(
-                        tenant, {"integrations": True, plugin.feature_key: True}
-                    )
+                    patch_map["integrations"] = True
+                    if plugin.parent_feature_key:
+                        patch_map[plugin.parent_feature_key] = True
+                    for tp in target_plugins:
+                        patch_map[tp.feature_key] = True
                     override_summary[str(tenant.id)] = "enable"
                 elif mode in (False, "disable", "false"):
-                    patch_tenant_feature_overrides(tenant, {plugin.feature_key: False})
+                    for tp in target_plugins:
+                        patch_map[tp.feature_key] = False
                     override_summary[str(tenant.id)] = "disable"
+                if patch_map:
+                    patch_tenant_feature_overrides(tenant, patch_map)
             audit_changes["tenant_overrides"] = override_summary
 
         if invalidate_all:
