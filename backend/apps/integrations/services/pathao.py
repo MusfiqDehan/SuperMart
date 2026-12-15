@@ -346,6 +346,23 @@ def dispatch_order_via_pathao(
             note=f"Dispatched via Pathao (Consignment: {shipment.consignment_id})",
             is_published=True,
         )
+    try:
+        from apps.integrations.tasks import send_whatsapp_order_notification_task
+
+        if tenant is not None and recipient_phone:
+            transaction.on_commit(
+                lambda: send_whatsapp_order_notification_task.delay(
+                    schema_name=tenant.schema_name,
+                    event_kind="order_shipped",
+                    customer_phone=recipient_phone,
+                    order_number=order.order_number,
+                    customer_name=recipient_name or order.email,
+                    courier_name="Pathao Courier",
+                    tracking_code=shipment.consignment_id,
+                )
+            )
+    except Exception:
+        pass
     return shipment
 
 
