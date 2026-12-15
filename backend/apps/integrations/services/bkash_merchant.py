@@ -108,10 +108,14 @@ class BkashMerchantService(AbstractPaymentGateway):
         )
         bkash_url = data.get("bkashURL")
         payment_id = data.get("paymentID")
+        from shared.observability.metrics import record_payment_attempt
+
         if not bkash_url or not payment_id or data.get("statusCode") not in (None, "0000"):
+            record_payment_attempt(gateway="bkash_merchant", outcome="failure")
             raise ValueError(
                 data.get("statusMessage") or "bKash payment creation failed."
             )
+        record_payment_attempt(gateway="bkash_merchant", outcome="success")
         return {
             "gateway_url": bkash_url,
             "payment_id": payment_id,
