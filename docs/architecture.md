@@ -104,3 +104,14 @@ When a tenant user signs in at apex `https://supermart.musfiqdehan.com/login` wi
   - Service Worker caches static app shell assets (`/_next/static/*`, icons, fonts) and public storefront GET endpoints (`/api/v1/ecommerce/storefront/config|home|catalog|product|categories/`) using Stale-While-Revalidate keyed by origin.
   - **Strict Private Isolation**: Authenticated API responses (`/api/v1/platform-owner/*`, `/api/v1/tenancy/me/*`, `/api/v1/inventory/*`, `/api/v1/hrm/*`, `/api/v1/billing/*`, `/api/v1/ecommerce/admin/*`, `/api/v1/ecommerce/storefront/account|orders|me/*`) are **Network-Only** and never written to Cache Storage. Logout posts `{type: "CLEAR_USER_CACHES"}` to the active Service Worker to purge any runtime caches.
   - **Offline Cart**: Guest/customer cart edits persist locally in IndexedDB; on `online` recovery, the client calls `PUT /api/v1/ecommerce/storefront/cart/sync/` to reconcile prices and stock changes before checkout. Checkout is strictly online-only with client-generated UUID `idempotency_key`.
+
+---
+
+## 8. Observability, Tracing & Monitoring
+
+- **Distributed Tracing**: Traefik v3 (opt-in on SuperMart routers) → Next.js (`@opentelemetry/sdk-trace-base` + `AsyncLocalStorageContextManager`, proxy & SSR W3C `traceparent` + `X-Request-ID` propagation) → Django ASGI (`opentelemetry-instrumentation-asgi` + Django/Psycopg/Redis/Celery/urllib + Channels mixin) → shared OTel Collector (tail sampling + PII scrubbing) → Tempo (7-day retention + service-graph/span-metrics generator).
+- **Metrics & SLOs**: OTel metrics pushed to Prometheus (`supermart_tenant_*`, business KPIs, Web Vitals via `/api/rum`) plus `postgres`, `pgbouncer`, `redis`, `celery`, and `blackbox` exporters.
+- **Structured Logs**: `structlog` (Django/Celery) and `pino` (Next.js) emit JSON with `trace_id`/`span_id`/`request_id`/`tenant`; Grafana Alloy ships Docker stdout logs to Loki with click-through TraceID correlation.
+- **Error Tracking**: Sentry Cloud (EU) for backend/browser errors with BuildKit source-map upload, `/monitoring` tunnel route, and Moderate PII scrubbing.
+- **Platform Health Surface**: `/platform/system-health` queries `GET /api/v1/platform-owner/system-health/` (fixed PromQL allowlist, 30s Redis cache).
+- See [docs/observability.md](observability.md) for conventions, local `make obs-up` workflow, and alert runbooks.
