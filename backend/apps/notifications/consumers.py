@@ -11,6 +11,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.notifications.services import platform_group_name, tenant_group_name
 from shared.auth import ACCESS_COOKIE, PLATFORM_ACCESS_COOKIE
+from shared.observability.channels import TracedConsumerMixin
 
 
 def _parse_cookies(scope) -> dict[str, str]:
@@ -42,7 +43,8 @@ def _resolve_tenant_schema_for_host(host: str) -> str | None:
     return None
 
 
-class TenantRealtimeConsumer(AsyncJsonWebsocketConsumer):
+class TenantRealtimeConsumer(TracedConsumerMixin, AsyncJsonWebsocketConsumer):
+    ws_consumer_kind = "tenant"
     group_name: str | None = None
 
     async def connect(self):
@@ -87,7 +89,8 @@ class TenantRealtimeConsumer(AsyncJsonWebsocketConsumer):
         )
 
 
-class PlatformRealtimeConsumer(AsyncJsonWebsocketConsumer):
+class PlatformRealtimeConsumer(TracedConsumerMixin, AsyncJsonWebsocketConsumer):
+    ws_consumer_kind = "platform"
     group_name: str | None = None
 
     async def connect(self):
