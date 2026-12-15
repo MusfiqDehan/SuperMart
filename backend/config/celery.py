@@ -10,6 +10,9 @@ app = Celery("config")
 app.config_from_object("django.conf:settings", namespace="CELERY")
 app.autodiscover_tasks()
 
+# Register observability signal hooks (worker/beat bootstrap + context propagation).
+import shared.observability.celery_signals  # noqa: E402, F401
+
 
 @worker_process_init.connect
 def _close_stale_db_connections_on_worker_start(**_kwargs):
