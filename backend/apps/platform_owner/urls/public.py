@@ -29,6 +29,7 @@ from apps.platform_owner.views import (
     PlatformSettingsFaviconView,
     PlatformSettingsSocialCoverView,
     PlatformSettingsView,
+    PlatformSystemHealthView,
     PlatformSubscriptionDetailView,
     PlatformSubscriptionListView,
     PlatformTenantActivateView,
@@ -72,6 +73,11 @@ urlpatterns = [
         "dashboard/overview/",
         PlatformDashboardOverviewView.as_view(),
         name="dashboard-overview",
+    ),
+    path(
+        "system-health/",
+        PlatformSystemHealthView.as_view(),
+        name="system-health",
     ),
     path(
         "password/change/",
