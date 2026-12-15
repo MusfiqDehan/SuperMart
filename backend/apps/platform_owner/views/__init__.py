@@ -41,6 +41,7 @@ from apps.platform_owner.views.settings import (
     PlatformSettingsSocialCoverView,
     PlatformSettingsView,
 )
+from apps.platform_owner.views.system_health import PlatformSystemHealthView
 from apps.platform_owner.views.tenant_invitations import (
     PlatformTenantInvitationAcceptView,
     PlatformTenantInvitationListCreateView,
@@ -98,6 +99,7 @@ __all__ = [
     "PlatformSettingsFaviconView",
     "PlatformSettingsSocialCoverView",
     "PlatformSettingsView",
+    "PlatformSystemHealthView",
     "PlatformSubscriptionDetailView",
     "PlatformSubscriptionListView",
     "PlatformTenantActivateView",
