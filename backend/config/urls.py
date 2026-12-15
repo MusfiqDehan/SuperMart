@@ -5,7 +5,7 @@ from django.urls import include, path, re_path
 from django.views.static import serve
 
 from config.dev_urls import dev_tooling_urlpatterns
-from config.health import readiness_health, tenant_health
+from config.health import readiness_health, sentry_test_error, tenant_health
 
 urlpatterns = [
     # No `admin.site.urls` here. The tenant schema mounted the Django admin at
@@ -16,6 +16,7 @@ urlpatterns = [
     # their admin on the public schema (config/public_urls.py).
     path("api/v1/health/tenant/", tenant_health, name="tenant-health"),
     path("api/v1/health/ready/", readiness_health, name="readiness-health"),
+    path("api/v1/health/sentry-test/", sentry_test_error, name="sentry-test-error"),
     path(
         "api/v1/tenancy/",
         include(("apps.tenancy.urls.tenant", "tenancy"), namespace="tenancy-tenant"),
