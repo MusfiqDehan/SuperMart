@@ -118,3 +118,13 @@ Internally rewritten by `proxy.ts` to `/_tenant/storefront/*`. Dynamically rende
 | `/account/orders` & `/account/orders/[id]` | Client | `noindex` | Customer order history, detail timeline, invoice PDF, verified review submission |
 | `/account/wishlist` | Client | `noindex` | Saved wishlist with quick add-to-cart & remove |
 | `/manifest.webmanifest`, `/sitemap.xml`, `/robots.txt` | Dynamic Route | Tenant-scoped | Dynamic tenant PWA manifest, product/page sitemap, robots rules |
+
+---
+
+## 5. Observability & Platform System Health Routes
+
+| Route | Scope / Auth | Description |
+|---|---|---|
+| `/platform/system-health` | Platform Owner (`platform.dashboard:view`) | Read-only live Prometheus health dashboard (uptime, req/s, 5xx, p95, Celery, Postgres, Redis, SLO error budget, top tenants by errors) + Grafana deep link |
+| `/api/rum` | Public (`POST`) | Validated Core Web Vitals (`LCP`, `INP`, `CLS`, `FCP`, `TTFB`) beacon recorded into OTel histograms |
+| `/monitoring` | Public (Sentry tunnel) | Next.js Sentry tunnel route bypassed by multi-tenant middleware to prevent ad-blocker drops |
