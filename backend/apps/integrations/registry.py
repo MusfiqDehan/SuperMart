@@ -11,15 +11,18 @@ CATEGORY_AUTH = "auth"
 CATEGORY_EMAIL = "email"
 CATEGORY_PAYMENT = "payment"
 CATEGORY_COURIER = "courier"
+CATEGORY_SOCIAL = "social"
 
 PLUGIN_CATEGORIES: list[dict[str, str]] = [
     {"slug": CATEGORY_AUTH, "name": "Authentication"},
     {"slug": CATEGORY_EMAIL, "name": "Email & SMTP"},
     {"slug": CATEGORY_PAYMENT, "name": "Payment Gateways"},
     {"slug": CATEGORY_COURIER, "name": "Couriers & Logistics"},
+    {"slug": CATEGORY_SOCIAL, "name": "Social & Messaging"},
 ]
 
 SLUG_GOOGLE_OAUTH = "google_oauth"
+SLUG_META_OAUTH = "meta_oauth"
 SLUG_GMAIL_SMTP = "gmail_smtp"
 SLUG_BKASH_PERSONAL = "bkash_personal"
 SLUG_BKASH_MERCHANT = "bkash_merchant"
@@ -27,6 +30,18 @@ SLUG_SSLCOMMERZ = "sslcommerz"
 SLUG_STRIPE = "stripe"
 SLUG_STEADFAST = "steadfast_courier"
 SLUG_PATHAO = "pathao_courier"
+SLUG_META_SUITE = "meta_suite"
+SLUG_FACEBOOK_PAGE = "facebook_page"
+SLUG_INSTAGRAM = "instagram"
+SLUG_THREADS = "threads"
+SLUG_WHATSAPP = "whatsapp"
+
+META_CHILD_SLUGS: tuple[str, ...] = (
+    SLUG_FACEBOOK_PAGE,
+    SLUG_INSTAGRAM,
+    SLUG_THREADS,
+    SLUG_WHATSAPP,
+)
 
 
 @dataclass(frozen=True)
@@ -66,6 +81,7 @@ class PluginDefinition:
     feature_key: str
     short_description: str
     description: str
+    parent_feature_key: str = ""
     supports_platform_config: bool = False
     supports_tenant_config: bool = True
     supports_sandbox: bool = False
@@ -98,6 +114,7 @@ class PluginDefinition:
             "name": self.name,
             "category": self.category,
             "feature_key": self.feature_key,
+            "parent_feature_key": self.parent_feature_key,
             "short_description": self.short_description,
             "description": self.description,
             "supports_platform_config": self.supports_platform_config,
@@ -196,6 +213,96 @@ PLUGIN_DEFINITIONS: tuple[PluginDefinition, ...] = (
             "Create an OAuth 2.0 Web Application Client in Google Cloud Console.",
             "Add the Callback URL shown below to Authorized Redirect URIs.",
             "Paste the Client ID and Client Secret, save, and click Test Connection.",
+        ),
+    ),
+    PluginDefinition(
+        slug=SLUG_META_OAUTH,
+        name="Facebook / Meta Login",
+        category=CATEGORY_AUTH,
+        feature_key="integration_meta_oauth",
+        short_description="One-click 'Continue with Facebook' login for storefront shoppers, staff, and platform admins.",
+        description=(
+            "Authenticate storefront customers, existing tenant staff, and platform operators via "
+            "Meta / Facebook OAuth 2.0. Automatically inherits your shared Meta Business Suite App "
+            "credentials by default, with optional Platform or Tenant BYO Meta App overrides."
+        ),
+        supports_platform_config=True,
+        supports_tenant_config=True,
+        supports_sandbox=False,
+        sort_order=2,
+        platform_fields=(
+            FieldSpec(
+                key="use_shared_meta_app",
+                label="Use Shared Meta Business Suite App Credentials",
+                field_type="boolean",
+                default=True,
+                help_text="Recommended: automatically reuse the Meta App ID & App Secret from Meta Business Suite.",
+            ),
+            FieldSpec(
+                key="app_id",
+                label="Custom Meta App ID (optional override)",
+                required=False,
+                placeholder="Only needed if disabling Shared Meta App",
+                help_text="From Meta Developers -> App Settings -> Basic.",
+            ),
+            FieldSpec(
+                key="app_secret",
+                label="Custom Meta App Secret (optional override)",
+                field_type="password",
+                secret=True,
+                required=False,
+                placeholder="Encrypted at rest using Fernet",
+            ),
+            FieldSpec(
+                key="allow_platform_login",
+                label="Enable on Platform Admin Login",
+                field_type="boolean",
+                default=False,
+                help_text="Allow existing Platform Operators to sign in with Facebook on /platform/login.",
+            ),
+        ),
+        tenant_fields=(
+            FieldSpec(
+                key="use_platform_credentials",
+                label="Use Platform-Managed Meta App",
+                field_type="boolean",
+                default=True,
+                help_text="Recommended: works immediately across your subdomain and custom domain.",
+            ),
+            FieldSpec(
+                key="app_id",
+                label="Custom Meta App ID (BYO)",
+                required=False,
+                placeholder="Optional when using Platform-Managed Meta App",
+            ),
+            FieldSpec(
+                key="app_secret",
+                label="Custom Meta App Secret (BYO)",
+                field_type="password",
+                secret=True,
+                required=False,
+                placeholder="Leave blank to keep existing secret",
+            ),
+            FieldSpec(
+                key="allow_storefront_login",
+                label="Enable for Storefront Customers",
+                field_type="boolean",
+                default=True,
+                help_text="Shows 'Continue with Facebook' on storefront /account/login and /account/register.",
+            ),
+            FieldSpec(
+                key="allow_staff_login",
+                label="Enable for Tenant Staff & Admin",
+                field_type="boolean",
+                default=True,
+                help_text="Allows existing active staff accounts with matching Facebook email to sign in on /login.",
+            ),
+        ),
+        setup_steps=(
+            "Configure your Meta App in Meta Business Suite (or enter custom Meta App credentials here).",
+            "Add the OAuth Callback URL below to Valid OAuth Redirect URIs in Facebook Login Settings.",
+            "Optionally register the Data Deletion Callback URL for Meta App Review compliance.",
+            "Save and click Test Connection to verify the Meta App token.",
         ),
     ),
     PluginDefinition(
@@ -718,6 +825,412 @@ PLUGIN_DEFINITIONS: tuple[PluginDefinition, ...] = (
             "Select your Default Pickup Store from the fetched list and paste the Webhook URL in Pathao.",
         ),
     ),
+    PluginDefinition(
+        slug=SLUG_META_SUITE,
+        name="Meta Business Suite",
+        category=CATEGORY_SOCIAL,
+        feature_key="integration_meta_suite",
+        short_description="Centralized Meta App credentials and master access control for Facebook, Instagram, Threads & WhatsApp.",
+        description=(
+            "Configure your Meta App ID, App Secret, Webhook Verify Token, and Threads App credentials "
+            "once at Platform level. Governs access to all 4 Meta social & messaging channels together "
+            "while each channel remains independently toggleable per plan or tenant."
+        ),
+        supports_platform_config=True,
+        supports_tenant_config=False,
+        supports_sandbox=False,
+        supports_webhook=True,
+        sort_order=9,
+        platform_fields=(
+            FieldSpec(
+                key="app_id",
+                label="Meta App ID",
+                required=True,
+                placeholder="123456789012345",
+                help_text="Shared across Facebook Page, Instagram Business, WhatsApp Cloud API, and Meta Login.",
+            ),
+            FieldSpec(
+                key="app_secret",
+                label="Meta App Secret",
+                field_type="password",
+                secret=True,
+                required=True,
+                placeholder="Meta App Secret (encrypted at rest)",
+                help_text="Used for OAuth exchanges and X-Hub-Signature-256 webhook verification.",
+            ),
+            FieldSpec(
+                key="webhook_verify_token",
+                label="Webhook Verify Token",
+                field_type="password",
+                secret=True,
+                required=False,
+                placeholder="Auto-generated if left blank",
+                help_text="Paste into Meta App Dashboard -> Webhooks -> Verify Token.",
+            ),
+            FieldSpec(
+                key="graph_api_version",
+                label="Meta Graph API Version",
+                required=False,
+                default="v21.0",
+                placeholder="v21.0",
+            ),
+            FieldSpec(
+                key="threads_app_id",
+                label="Threads App ID (optional)",
+                required=False,
+                placeholder="From Meta App -> Use Cases -> Threads API",
+                help_text="Required only for one-click Threads OAuth (Meta issues a separate Threads App ID).",
+            ),
+            FieldSpec(
+                key="threads_app_secret",
+                label="Threads App Secret (optional)",
+                field_type="password",
+                secret=True,
+                required=False,
+                placeholder="Threads App Secret",
+            ),
+            FieldSpec(
+                key="whatsapp_config_id",
+                label="WhatsApp Embedded Signup Config ID (optional)",
+                required=False,
+                placeholder="Optional Facebook Login for Business Configuration ID",
+            ),
+        ),
+        setup_steps=(
+            "Create a Meta Business App at developers.facebook.com and add Facebook Login, Webhooks, Instagram, Threads, and WhatsApp products.",
+            "Paste the Meta OAuth Callback URL, Threads Callback URL, and Unified Webhook URL shown below into Meta App Dashboard.",
+            "Enter your Meta App ID & App Secret (plus optional Threads App ID/Secret), save, and click Test Connection.",
+            "Use Access & Hierarchy to enable Meta Business Suite together with all 4 channels or govern each channel individually.",
+        ),
+    ),
+    PluginDefinition(
+        slug=SLUG_FACEBOOK_PAGE,
+        name="Facebook Page",
+        category=CATEGORY_SOCIAL,
+        feature_key="integration_facebook_page",
+        parent_feature_key="integration_meta_suite",
+        short_description="Live Facebook Page preview, cross-posting, product sharing, comments moderation, insights & Messenger inbox.",
+        description=(
+            "Connect a tenant's Facebook Page via one-click Meta OAuth or manual Page Access Token. "
+            "Displays a high-fidelity Live Page Preview, publishes/schedules posts & SuperMart products, "
+            "moderates comments, tracks Page insights, and streams Messenger DMs with rule-based auto-replies."
+        ),
+        supports_platform_config=True,
+        supports_tenant_config=True,
+        supports_sandbox=False,
+        supports_webhook=True,
+        sort_order=10,
+        platform_fields=(
+            FieldSpec(
+                key="use_shared_meta_app",
+                label="Use Shared Meta Business Suite Credentials",
+                field_type="boolean",
+                default=True,
+                help_text="Recommended: inherit App ID, App Secret & Webhook Verify Token from Meta Business Suite.",
+            ),
+            FieldSpec(key="app_id", label="Override Meta App ID", required=False, placeholder="Optional override"),
+            FieldSpec(
+                key="app_secret",
+                label="Override Meta App Secret",
+                field_type="password",
+                secret=True,
+                required=False,
+                placeholder="Optional override",
+            ),
+        ),
+        tenant_fields=(
+            FieldSpec(
+                key="page_id",
+                label="Facebook Page ID",
+                required=True,
+                placeholder="100123456789012",
+                help_text="Auto-filled via 'Connect with Facebook' or enter manually for dev/sandbox.",
+            ),
+            FieldSpec(
+                key="page_access_token",
+                label="Page Access Token",
+                field_type="password",
+                secret=True,
+                required=True,
+                placeholder="EAA... (encrypted at rest)",
+            ),
+            FieldSpec(
+                key="show_storefront_widget",
+                label="Show Facebook / Messenger in Storefront Social Dock",
+                field_type="boolean",
+                default=False,
+                help_text="Adds Messenger chat and Page link to your public storefront's floating social dock.",
+            ),
+            FieldSpec(
+                key="storefront_cta_label",
+                label="Storefront Button Label",
+                required=False,
+                default="Message on Messenger",
+                placeholder="Message on Messenger",
+            ),
+        ),
+        setup_steps=(
+            "Open Meta Studio -> Facebook Page and click 'Connect with Facebook' (or paste a manual Page ID + Page Access Token).",
+            "Select your Facebook Page to immediately see your Live Page Preview, feed, and insights.",
+            "Publish posts, share SuperMart products in 1 click, moderate comments, and automate Messenger replies.",
+        ),
+    ),
+    PluginDefinition(
+        slug=SLUG_INSTAGRAM,
+        name="Instagram Business",
+        category=CATEGORY_SOCIAL,
+        feature_key="integration_instagram",
+        parent_feature_key="integration_meta_suite",
+        short_description="Live 3-column Instagram grid preview, photo/carousel/reel publishing, comments & IG DMs.",
+        description=(
+            "Connect an Instagram Professional account linked to a Facebook Page (or via manual token). "
+            "Includes a realistic 3-column profile & grid live preview, product cross-posting, scheduled posts, "
+            "comment moderation, insights, and Instagram DMs in the Unified Inbox."
+        ),
+        supports_platform_config=True,
+        supports_tenant_config=True,
+        supports_sandbox=False,
+        supports_webhook=True,
+        sort_order=11,
+        platform_fields=(
+            FieldSpec(
+                key="use_shared_meta_app",
+                label="Use Shared Meta Business Suite Credentials",
+                field_type="boolean",
+                default=True,
+                help_text="Recommended: inherit shared Meta App credentials from Meta Business Suite.",
+            ),
+            FieldSpec(key="app_id", label="Override Meta App ID", required=False, placeholder="Optional override"),
+            FieldSpec(
+                key="app_secret",
+                label="Override Meta App Secret",
+                field_type="password",
+                secret=True,
+                required=False,
+                placeholder="Optional override",
+            ),
+        ),
+        tenant_fields=(
+            FieldSpec(
+                key="ig_account_id",
+                label="Instagram Business Account ID",
+                required=True,
+                placeholder="178414...",
+            ),
+            FieldSpec(
+                key="linked_page_id",
+                label="Linked Facebook Page ID (optional)",
+                required=False,
+                placeholder="Auto-filled during OAuth discovery",
+            ),
+            FieldSpec(
+                key="access_token",
+                label="Instagram / Page Access Token",
+                field_type="password",
+                secret=True,
+                required=True,
+                placeholder="EAA... (encrypted at rest)",
+            ),
+            FieldSpec(
+                key="show_storefront_widget",
+                label="Show Instagram in Storefront Social Dock",
+                field_type="boolean",
+                default=False,
+            ),
+            FieldSpec(
+                key="storefront_cta_label",
+                label="Storefront Button Label",
+                required=False,
+                default="Follow on Instagram",
+                placeholder="Follow on Instagram",
+            ),
+        ),
+        setup_steps=(
+            "Ensure your Instagram account is a Professional (Business or Creator) account linked to your Facebook Page.",
+            "Open Meta Studio -> Instagram and connect in 1 click via Meta OAuth or paste a manual IG Account ID + Token.",
+            "Preview your live 3-column profile grid, publish photos/carousels/reels, and reply to comments & DMs.",
+        ),
+    ),
+    PluginDefinition(
+        slug=SLUG_THREADS,
+        name="Threads",
+        category=CATEGORY_SOCIAL,
+        feature_key="integration_threads",
+        parent_feature_key="integration_meta_suite",
+        short_description="Live Threads profile & conversation preview, product threads, scheduling, and reply moderation.",
+        description=(
+            "Connect your Meta Threads profile via Threads OAuth (or manual user token) to view a live "
+            "Threads feed preview, publish text/image/product threads, schedule posts, moderate replies, "
+            "and track views & engagement insights."
+        ),
+        supports_platform_config=True,
+        supports_tenant_config=True,
+        supports_sandbox=False,
+        sort_order=12,
+        platform_fields=(
+            FieldSpec(
+                key="use_shared_meta_app",
+                label="Use Shared Meta Business Suite Threads Credentials",
+                field_type="boolean",
+                default=True,
+                help_text="Recommended: inherit Threads App ID & Secret from Meta Business Suite.",
+            ),
+            FieldSpec(key="threads_app_id", label="Override Threads App ID", required=False, placeholder="Optional override"),
+            FieldSpec(
+                key="threads_app_secret",
+                label="Override Threads App Secret",
+                field_type="password",
+                secret=True,
+                required=False,
+                placeholder="Optional override",
+            ),
+        ),
+        tenant_fields=(
+            FieldSpec(
+                key="threads_user_id",
+                label="Threads User ID",
+                required=True,
+                placeholder="1234567890",
+            ),
+            FieldSpec(
+                key="threads_access_token",
+                label="Threads Access Token",
+                field_type="password",
+                secret=True,
+                required=True,
+                placeholder="THQ... (encrypted at rest)",
+            ),
+            FieldSpec(
+                key="show_storefront_widget",
+                label="Show Threads in Storefront Social Dock",
+                field_type="boolean",
+                default=False,
+            ),
+            FieldSpec(
+                key="storefront_cta_label",
+                label="Storefront Button Label",
+                required=False,
+                default="Follow on Threads",
+                placeholder="Follow on Threads",
+            ),
+        ),
+        setup_steps=(
+            "Add the Threads API use case inside your Meta App and copy the Threads App ID & Secret into Meta Business Suite.",
+            "Open Meta Studio -> Threads and connect via Threads OAuth or enter your Threads User ID & Access Token.",
+            "Preview your live profile, publish or cross-post product threads, and moderate replies.",
+        ),
+    ),
+    PluginDefinition(
+        slug=SLUG_WHATSAPP,
+        name="WhatsApp Business",
+        category=CATEGORY_SOCIAL,
+        feature_key="integration_whatsapp",
+        parent_feature_key="integration_meta_suite",
+        short_description="WhatsApp Cloud API live profile preview, 2-way inbox, auto-replies, order alerts & template broadcasts.",
+        description=(
+            "Official Meta WhatsApp Business Cloud API integration featuring live business profile preview & "
+            "editing, real-time 2-way chat in the Unified Inbox, rule-based auto-replies, automated order & "
+            "courier dispatch template alerts, broadcast campaigns, and a Storefront WhatsApp floating button."
+        ),
+        supports_platform_config=True,
+        supports_tenant_config=True,
+        supports_sandbox=False,
+        supports_webhook=True,
+        sort_order=13,
+        platform_fields=(
+            FieldSpec(
+                key="use_shared_meta_app",
+                label="Use Shared Meta Business Suite Credentials",
+                field_type="boolean",
+                default=True,
+                help_text="Recommended: inherit App ID, App Secret & Webhook Verify Token from Meta Business Suite.",
+            ),
+            FieldSpec(key="app_id", label="Override Meta App ID", required=False, placeholder="Optional override"),
+            FieldSpec(
+                key="app_secret",
+                label="Override Meta App Secret",
+                field_type="password",
+                secret=True,
+                required=False,
+                placeholder="Optional override",
+            ),
+        ),
+        tenant_fields=(
+            FieldSpec(
+                key="waba_id",
+                label="WhatsApp Business Account (WABA) ID",
+                required=True,
+                placeholder="109876543210987",
+            ),
+            FieldSpec(
+                key="phone_number_id",
+                label="Phone Number ID",
+                required=True,
+                placeholder="101234567890123",
+                help_text="From Meta WhatsApp -> API Setup -> Phone number ID.",
+            ),
+            FieldSpec(
+                key="access_token",
+                label="Permanent System User / Cloud API Token",
+                field_type="password",
+                secret=True,
+                required=True,
+                placeholder="EAA... (encrypted at rest)",
+            ),
+            FieldSpec(
+                key="display_phone_number",
+                label="Display WhatsApp Number (for wa.me link)",
+                required=False,
+                placeholder="+8801712345678",
+            ),
+            FieldSpec(
+                key="enable_order_notifications",
+                label="Send Automated Order & Courier WhatsApp Alerts",
+                field_type="boolean",
+                default=True,
+                help_text="Automatically send Meta Utility Templates when orders are confirmed or dispatched via SteadFast/Pathao.",
+            ),
+            FieldSpec(
+                key="order_confirmed_template",
+                label="Order Confirmed Template Name",
+                required=False,
+                default="order_confirmation",
+                placeholder="order_confirmation",
+            ),
+            FieldSpec(
+                key="order_shipped_template",
+                label="Order Dispatched Template Name",
+                required=False,
+                default="order_shipped",
+                placeholder="order_shipped",
+            ),
+            FieldSpec(
+                key="show_storefront_widget",
+                label="Show WhatsApp Chat in Storefront Social Dock",
+                field_type="boolean",
+                default=False,
+            ),
+            FieldSpec(
+                key="storefront_cta_label",
+                label="Storefront Button Label",
+                required=False,
+                default="Chat on WhatsApp",
+                placeholder="Chat on WhatsApp",
+            ),
+            FieldSpec(
+                key="storefront_prefill_message",
+                label="Storefront Prefill Chat Message",
+                required=False,
+                default="Hi! I have a question about your store.",
+                placeholder="Hi! I have a question about your store.",
+            ),
+        ),
+        setup_steps=(
+            "Add the WhatsApp product in Meta Developers and obtain your WABA ID, Phone Number ID, and System User Access Token.",
+            "Subscribe to 'messages' webhook events using the unified Meta Webhook URL.",
+            "Connect in Meta Studio -> WhatsApp Business, sync your approved templates, and enable automated order alerts or storefront chat.",
+        ),
+    ),
 )
 
 PLUGIN_REGISTRY: dict[str, PluginDefinition] = {
@@ -742,8 +1255,10 @@ def get_plugin_definition(slug: str) -> PluginDefinition | None:
 # is statically discoverable by apps/billing/tests/test_package_feature_invariants.py.
 def get_plugin_permission_classes(slug: str, level: str = "view") -> list:
     hub_perm = HasFeaturePermission.require("integrations", level)
+    meta_suite_perm = HasFeaturePermission.require("integration_meta_suite", level)
     plugin_perm_factories = {
         SLUG_GOOGLE_OAUTH: HasFeaturePermission.require("integration_google_oauth", level),
+        SLUG_META_OAUTH: HasFeaturePermission.require("integration_meta_oauth", level),
         SLUG_GMAIL_SMTP: HasFeaturePermission.require("integration_gmail_smtp", level),
         SLUG_BKASH_PERSONAL: HasFeaturePermission.require("integration_bkash_personal", level),
         SLUG_BKASH_MERCHANT: HasFeaturePermission.require("integration_bkash_merchant", level),
@@ -751,8 +1266,15 @@ def get_plugin_permission_classes(slug: str, level: str = "view") -> list:
         SLUG_STRIPE: HasFeaturePermission.require("integration_stripe", level),
         SLUG_STEADFAST: HasFeaturePermission.require("integration_steadfast", level),
         SLUG_PATHAO: HasFeaturePermission.require("integration_pathao", level),
+        SLUG_META_SUITE: meta_suite_perm,
+        SLUG_FACEBOOK_PAGE: HasFeaturePermission.require("integration_facebook_page", level),
+        SLUG_INSTAGRAM: HasFeaturePermission.require("integration_instagram", level),
+        SLUG_THREADS: HasFeaturePermission.require("integration_threads", level),
+        SLUG_WHATSAPP: HasFeaturePermission.require("integration_whatsapp", level),
     }
     plugin_perm = plugin_perm_factories.get(slug)
     if plugin_perm is None:
         return [hub_perm()]
+    if slug in META_CHILD_SLUGS:
+        return [hub_perm(), meta_suite_perm(), plugin_perm()]
     return [hub_perm(), plugin_perm()]
