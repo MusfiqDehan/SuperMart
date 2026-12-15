@@ -7,11 +7,18 @@ from apps.integrations.views.public import (
     GoogleOAuthCallbackView,
     GoogleOAuthHandoffExchangeView,
     GoogleOAuthStartView,
+    MetaChannelOAuthCallbackView,
+    MetaDataDeletionView,
+    MetaOAuthCallbackView,
+    MetaOAuthHandoffExchangeView,
+    MetaOAuthStartView,
+    MetaWebhookView,
     PathaoWebhookView,
     SteadFastWebhookView,
     StripeCallbackView,
     StripePlatformWebhookView,
     StripeTenantWebhookView,
+    ThreadsOAuthCallbackView,
 )
 
 urlpatterns = [
@@ -22,6 +29,25 @@ urlpatterns = [
         GoogleOAuthHandoffExchangeView.as_view(),
         name="public-google-handoff-exchange",
     ),
+    path("meta-auth/start/", MetaOAuthStartView.as_view(), name="public-meta-auth-start"),
+    path(
+        "meta-auth/callback/",
+        MetaOAuthCallbackView.as_view(),
+        name="public-meta-auth-callback",
+    ),
+    path(
+        "meta-auth/handoff/exchange/",
+        MetaOAuthHandoffExchangeView.as_view(),
+        name="public-meta-auth-handoff-exchange",
+    ),
+    path(
+        "meta-auth/data-deletion/",
+        MetaDataDeletionView.as_view(),
+        name="public-meta-data-deletion",
+    ),
+    path("meta/callback/", MetaChannelOAuthCallbackView.as_view(), name="public-meta-callback"),
+    path("threads/callback/", ThreadsOAuthCallbackView.as_view(), name="public-threads-callback"),
+    path("webhooks/meta/", MetaWebhookView.as_view(), name="meta-webhook"),
     path("bkash/callback/", BkashMerchantCallbackView.as_view(), name="public-bkash-callback"),
     path("stripe/callback/", StripeCallbackView.as_view(), name="public-stripe-callback"),
     path(
