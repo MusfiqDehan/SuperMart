@@ -44,6 +44,8 @@ if ENABLE_SILK:
 
 MIDDLEWARE = [
     "apps.tenancy.middleware.MobileAwareTenantMainMiddleware",
+    "apps.tenancy.middleware.TenantReadOnlyMiddleware",
+    "shared.middleware.request_context.RequestContextMiddleware",
     "shared.middleware.timezone.TimezoneMiddleware",
     *_DEV_MIDDLEWARE,
     *[
@@ -52,10 +54,16 @@ MIDDLEWARE = [
         if middleware
         not in {
             "apps.tenancy.middleware.MobileAwareTenantMainMiddleware",
+            "apps.tenancy.middleware.TenantReadOnlyMiddleware",
+            "shared.middleware.request_context.RequestContextMiddleware",
             "shared.middleware.timezone.TimezoneMiddleware",
         }
     ],
 ]
+
+LOG_FORMAT = os.environ.get("LOG_FORMAT", "console").strip().lower()  # noqa: F405
+configure_structlog(json_logs=LOG_FORMAT != "console")  # noqa: F405
+LOGGING = build_logging_config(json_logs=LOG_FORMAT != "console", level=LOG_LEVEL)  # noqa: F405
 
 INTERNAL_IPS = ["127.0.0.1", "localhost"]
 if is_running_in_docker():  # noqa: F405
