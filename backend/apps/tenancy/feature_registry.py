@@ -344,6 +344,11 @@ TENANT_REGISTRY: list[RegistryItem] = [
                 "route": "/dashboard/integrations",
             },
             {
+                "key": "integration_meta_oauth",
+                "name": "Facebook / Meta Login",
+                "route": "/dashboard/integrations",
+            },
+            {
                 "key": "integration_gmail_smtp",
                 "name": "Gmail SMTP Server",
                 "route": "/dashboard/integrations",
@@ -377,6 +382,31 @@ TENANT_REGISTRY: list[RegistryItem] = [
                 "key": "integration_pathao",
                 "name": "Pathao Courier",
                 "route": "/dashboard/integrations",
+            },
+            {
+                "key": "integration_meta_suite",
+                "name": "Meta Business Suite (All Channels)",
+                "route": "/dashboard/meta",
+            },
+            {
+                "key": "integration_facebook_page",
+                "name": "Facebook Page",
+                "route": "/dashboard/meta/facebook",
+            },
+            {
+                "key": "integration_instagram",
+                "name": "Instagram Business",
+                "route": "/dashboard/meta/instagram",
+            },
+            {
+                "key": "integration_threads",
+                "name": "Threads",
+                "route": "/dashboard/meta/threads",
+            },
+            {
+                "key": "integration_whatsapp",
+                "name": "WhatsApp Business",
+                "route": "/dashboard/meta/whatsapp",
             },
         ],
     },
@@ -430,6 +460,7 @@ PACKAGE_GATED_KEYS: frozenset[str] = frozenset(
         # Third-party integrations & plugins (strictly platform-governed)
         "integrations",
         "integration_google_oauth",
+        "integration_meta_oauth",
         "integration_gmail_smtp",
         "integration_bkash_personal",
         "integration_bkash_merchant",
@@ -437,6 +468,11 @@ PACKAGE_GATED_KEYS: frozenset[str] = frozenset(
         "integration_stripe",
         "integration_steadfast",
         "integration_pathao",
+        "integration_meta_suite",
+        "integration_facebook_page",
+        "integration_instagram",
+        "integration_threads",
+        "integration_whatsapp",
     }
 )
 
