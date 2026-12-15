@@ -70,3 +70,20 @@ def readiness_health(request):
         "host": request.get_host(),
     }
     return JsonResponse(payload, status=200 if all_ok else 503)
+
+
+def sentry_test_error(request):
+    """Deliberate error endpoint for verifying Sentry + Tempo correlation.
+
+    Accessible only when DEBUG=True or when an authenticated superuser/staff user
+    calls it; returns 404 otherwise so it cannot be abused in production.
+    """
+    user = getattr(request, "user", None)
+    allowed = bool(getattr(settings, "DEBUG", False)) or bool(
+        user
+        and getattr(user, "is_authenticated", False)
+        and (getattr(user, "is_superuser", False) or getattr(user, "is_staff", False))
+    )
+    if not allowed:
+        return JsonResponse({"ok": False, "detail": "Not found."}, status=404)
+    raise RuntimeError("SuperMart deliberate Sentry verification error")
