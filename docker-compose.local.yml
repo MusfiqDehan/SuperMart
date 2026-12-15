@@ -23,6 +23,13 @@ services:
       NEXT_PUBLIC_ROOT_DOMAIN: "localhost"
       NEXT_PUBLIC_WS_HOST: "localhost:8002"
       NEXT_PUBLIC_APP_NAME: "SuperMart"
+      OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-true}"
+      OTEL_SERVICE_NAME: "supermart-frontend"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_HTTP_ENDPOINT:-http://otel-lgtm:4318}"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
+      DEPLOY_ENV: "local"
+      SENTRY_DSN: "${SENTRY_DSN:-}"
+      NEXT_PUBLIC_SENTRY_DSN: "${NEXT_PUBLIC_SENTRY_DSN:-}"
     volumes:
       - ./frontend:/app
       - frontend_node_modules_local:/app/node_modules
@@ -53,6 +60,14 @@ services:
     entrypoint: ["sh", "/app/entrypoint.sh"]
     environment:
       SEED_DEMO_TENANT: "true"
+      OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-true}"
+      OTEL_SERVICE_NAME: "supermart-backend"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-lgtm:4317}"
+      LOG_FORMAT: "${LOG_FORMAT:-console}"
+      DEPLOY_ENV: "local"
+      SENTRY_DSN: "${SENTRY_DSN:-}"
+      PROMETHEUS_URL: "${PROMETHEUS_URL:-http://otel-lgtm:9090}"
+      GRAFANA_BASE_URL: "${GRAFANA_BASE_URL:-http://localhost:3300}"
     command:
       [
         "sh",
@@ -82,6 +97,13 @@ services:
     env_file:
       - ./backend/.env.local
       - ./backend/.env.local.celery
+    environment:
+      OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-true}"
+      OTEL_SERVICE_NAME: "supermart-celery-worker"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-lgtm:4317}"
+      LOG_FORMAT: "${LOG_FORMAT:-console}"
+      DEPLOY_ENV: "local"
+      SENTRY_DSN: "${SENTRY_DSN:-}"
     depends_on:
       db:
         condition: service_healthy
@@ -115,6 +137,13 @@ services:
     env_file:
       - ./backend/.env.local
       - ./backend/.env.local.celery
+    environment:
+      OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-true}"
+      OTEL_SERVICE_NAME: "supermart-celery-beat"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-lgtm:4317}"
+      LOG_FORMAT: "${LOG_FORMAT:-console}"
+      DEPLOY_ENV: "local"
+      SENTRY_DSN: "${SENTRY_DSN:-}"
     depends_on:
       db:
         condition: service_healthy
@@ -170,6 +199,19 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
+
+  # Opt-in all-in-one observability stack (Grafana + Tempo + Loki + Prometheus + OTel Collector)
+  # Start with `make obs-up` (Grafana UI at http://localhost:3300, login admin/admin)
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.8.6
+    container_name: supermart-otel-lgtm-local
+    profiles: ["observability"]
+    ports:
+      - "3300:3000"
+      - "4317:4317"
+      - "4318:4318"
+    mem_limit: 768m
     restart: unless-stopped
 
 volumes:
