@@ -23,6 +23,20 @@ export interface StorefrontNavLink {
   href: string;
 }
 
+export interface StorefrontSocialDockItem {
+  channel: "whatsapp" | "facebook_messenger" | "instagram" | "threads" | string;
+  label: string;
+  url: string;
+  page_url?: string;
+  handle?: string;
+  avatar_url?: string;
+}
+
+export interface StorefrontSocialDock {
+  enabled: boolean;
+  items: StorefrontSocialDockItem[];
+}
+
 export interface StorefrontConfig {
   storeName: string;
   tagline: string;
@@ -42,7 +56,9 @@ export interface StorefrontConfig {
     instagram?: string;
     facebook?: string;
     twitter?: string;
+    threads?: string;
   };
+  socialDock?: StorefrontSocialDock;
   headerLinks: StorefrontNavLink[];
   footerLinks: StorefrontNavLink[];
   sections: StorefrontSection[];
@@ -164,6 +180,34 @@ export function normalizeStorefrontConfig(
   const faviconObj = raw?.favicon as { url?: string } | null | undefined;
   const usesPlatformBranding = raw?.uses_platform_branding === true;
 
+  const rawSocialDock = raw?.social_dock as
+    | { enabled?: boolean; items?: StorefrontSocialDockItem[] }
+    | undefined;
+  const socialDock: StorefrontSocialDock | undefined =
+    rawSocialDock && Array.isArray(rawSocialDock.items)
+      ? {
+          enabled: Boolean(rawSocialDock.enabled && rawSocialDock.items.length > 0),
+          items: rawSocialDock.items,
+        }
+      : undefined;
+
+  const baseSocialLinks =
+    (published.socialLinks as StorefrontConfig["socialLinks"]) ?? {};
+  const mergedSocialLinks: StorefrontConfig["socialLinks"] = {
+    ...baseSocialLinks,
+  };
+  if (socialDock?.items) {
+    for (const item of socialDock.items) {
+      if (item.channel === "facebook_messenger" && !mergedSocialLinks.facebook) {
+        mergedSocialLinks.facebook = item.page_url || item.url;
+      } else if (item.channel === "instagram" && !mergedSocialLinks.instagram) {
+        mergedSocialLinks.instagram = item.url;
+      } else if (item.channel === "threads" && !mergedSocialLinks.threads) {
+        mergedSocialLinks.threads = item.url;
+      }
+    }
+  }
+
   return {
     storeName: String(
       raw?.name ?? published.storeName ?? raw?.store_name ?? "SuperMart Store"
@@ -199,7 +243,8 @@ export function normalizeStorefrontConfig(
     contactEmail: (published.contactEmail ?? raw?.contact_email) as string | undefined,
     contactPhone: (published.contactPhone ?? raw?.contact_phone) as string | undefined,
     contactAddress: (published.contactAddress ?? raw?.contact_address) as string | undefined,
-    socialLinks: (published.socialLinks as StorefrontConfig["socialLinks"]) ?? {},
+    socialLinks: mergedSocialLinks,
+    socialDock,
     headerLinks: rawHeaderLinks,
     footerLinks: rawFooterLinks,
     sections: rawSections.length > 0 ? rawSections : DEFAULT_SECTIONS,
