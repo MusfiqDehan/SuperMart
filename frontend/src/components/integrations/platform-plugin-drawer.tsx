@@ -49,6 +49,7 @@ export function PlatformPluginDrawer({ slug, canEdit, onClose }: PlatformPluginD
   const [tab, setTab] = useState<DrawerTab>("access");
   const [tenantSearch, setTenantSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [cascadeMetaChildren, setCascadeMetaChildren] = useState(true);
 
   // Platform credentials form state
   const [isEnabled, setIsEnabled] = useState(false);
@@ -99,7 +100,10 @@ export function PlatformPluginDrawer({ slug, canEdit, onClose }: PlatformPluginD
 
   const accessMut = useMutation({
     mutationFn: (body: Parameters<typeof integrationsApi.updatePlatformAccess>[1]) =>
-      integrationsApi.updatePlatformAccess(slug!, body),
+      integrationsApi.updatePlatformAccess(slug!, {
+        ...body,
+        ...(slug === "meta_suite" ? { cascade_children: cascadeMetaChildren } : {}),
+      }),
     onSuccess: () => {
       toast.success("Access hierarchy updated.");
       invalidateAll();
@@ -249,6 +253,24 @@ export function PlatformPluginDrawer({ slug, canEdit, onClose }: PlatformPluginD
           {/* TAB 1: ACCESS & HIERARCHY */}
           {tab === "access" ? (
             <div className="space-y-5">
+              {detail.slug === "meta_suite" ? (
+                <div className="flex items-center justify-between gap-4 rounded-xl border border-primary/30 bg-primary-soft/20 p-3.5">
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">
+                      Cascade Changes to All 4 Meta Channels Together
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      When ON, toggling Global, Plan, or Tenant access on Meta Business Suite also updates Facebook Page, Instagram, Threads, and WhatsApp in one click. Turn OFF to govern only the suite switch while configuring channels separately.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={cascadeMetaChildren}
+                    onCheckedChange={setCascadeMetaChildren}
+                    aria-label="Cascade access changes to all 4 Meta channels"
+                  />
+                </div>
+              ) : null}
+
               {/* Layer 1: Global Switch */}
               <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
                 <div>
@@ -441,15 +463,40 @@ export function PlatformPluginDrawer({ slug, canEdit, onClose }: PlatformPluginD
 
               {detail.callback_url ? (
                 <CopyableUrlBox
-                  label="Authorized OAuth Redirect URI (add to Google Cloud Console)"
+                  label={
+                    detail.slug === "google_oauth"
+                      ? "Authorized OAuth Redirect URI (add to Google Cloud Console)"
+                      : "Authorized OAuth Redirect URI (add to Meta Developers)"
+                  }
                   url={detail.callback_url}
+                />
+              ) : null}
+
+              {detail.meta_login_callback_url ? (
+                <CopyableUrlBox
+                  label="Facebook / Meta Login OAuth Callback URL"
+                  url={detail.meta_login_callback_url}
+                />
+              ) : null}
+
+              {detail.threads_callback_url ? (
+                <CopyableUrlBox
+                  label="Threads API OAuth Callback URL"
+                  url={detail.threads_callback_url}
+                />
+              ) : null}
+
+              {detail.data_deletion_url ? (
+                <CopyableUrlBox
+                  label="Meta Data Deletion Callback URL (for Meta App Review)"
+                  url={detail.data_deletion_url}
                 />
               ) : null}
 
               {detail.supports_webhook &&
               (detail.webhook_url || detail.platform_config?.webhook_url) ? (
                 <CopyableUrlBox
-                  label={`${detail.name} Platform Webhook URL (SaaS Subscriptions)`}
+                  label={`${detail.name} Platform Webhook URL`}
                   url={detail.webhook_url || detail.platform_config?.webhook_url || ""}
                 />
               ) : null}
