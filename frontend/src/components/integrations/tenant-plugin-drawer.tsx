@@ -136,6 +136,9 @@ export function TenantPluginDrawer({ plugin, onClose }: TenantPluginDrawerProps)
   const usePlatformGoogle =
     plugin.slug === "google_oauth" &&
     Boolean(publicConfig.use_platform_credentials ?? true);
+  const usePlatformMeta =
+    plugin.slug === "meta_oauth" &&
+    Boolean(publicConfig.use_platform_credentials ?? true);
 
   return (
     <Dialog
@@ -202,10 +205,27 @@ export function TenantPluginDrawer({ plugin, onClose }: TenantPluginDrawerProps)
           </div>
         ) : null}
 
+        {/* Meta OAuth platform-managed notice */}
+        {plugin.slug === "meta_oauth" && usePlatformMeta ? (
+          <div
+            className={`rounded-xl border p-3 text-xs ${
+              plugin.platform_meta_ready
+                ? "border-success/30 bg-success/10 text-success"
+                : "border-warning/35 bg-warning/10 text-warning"
+            }`}
+          >
+            {plugin.platform_meta_ready
+              ? "Platform-managed Meta OAuth is active and ready. Your storefront and staff logins work automatically via the platform Meta App."
+              : "Platform Admin has not configured the centralized Meta App credentials yet. Contact support or switch off Platform-Managed mode below to use your own Meta App."}
+          </div>
+        ) : null}
+
         {/* Copyable Callback / Webhook URLs */}
-        {plugin.slug === "google_oauth" && !usePlatformGoogle && plugin.config.callback_url ? (
+        {((plugin.slug === "google_oauth" && !usePlatformGoogle) ||
+          (plugin.slug === "meta_oauth" && !usePlatformMeta)) &&
+        plugin.config.callback_url ? (
           <CopyableUrlBox
-            label="Tenant OAuth Callback URL (add to your Google Cloud OAuth Client)"
+            label={`Tenant OAuth Callback URL (add to your ${plugin.slug === "meta_oauth" ? "Meta App Facebook Login" : "Google Cloud OAuth"} settings)`}
             url={plugin.config.callback_url}
           />
         ) : null}
@@ -220,11 +240,14 @@ export function TenantPluginDrawer({ plugin, onClose }: TenantPluginDrawerProps)
         {/* Dynamic Fields */}
         <div className="grid gap-4 sm:grid-cols-2">
           {(plugin.tenant_fields ?? []).map((field) => {
-            // Hide BYO client_id/secret when using Platform-managed Google OAuth
+            // Hide BYO client_id/secret or app_id/app_secret when using Platform-managed OAuth
             if (
-              plugin.slug === "google_oauth" &&
-              usePlatformGoogle &&
-              (field.key === "client_id" || field.key === "client_secret")
+              (plugin.slug === "google_oauth" &&
+                usePlatformGoogle &&
+                (field.key === "client_id" || field.key === "client_secret")) ||
+              (plugin.slug === "meta_oauth" &&
+                usePlatformMeta &&
+                (field.key === "app_id" || field.key === "app_secret"))
             ) {
               return null;
             }
