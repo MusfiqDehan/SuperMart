@@ -49,6 +49,7 @@ export const API = {
     passwordResetRequest: "platform-owner/password/reset/request",
     passwordResetConfirm: "platform-owner/password/reset/confirm",
     dashboard: "platform-owner/dashboard/overview",
+    systemHealth: "platform-owner/system-health",
     tenants: "platform-owner/tenants",
     tenantCounts: "platform-owner/tenants/counts",
     tenantInvitations: "platform-owner/tenant-invitations",
@@ -71,11 +72,13 @@ export const API = {
   integrations: {
     tenantList: "integrations",
     googleStart: "integrations/google/start",
+    metaAuthStart: "integrations/meta-auth/start",
     bkashQr: "integrations/bkash_personal/qr",
     steadfastFraudCheck: "integrations/steadfast/fraud-check",
     pathaoLocations: "integrations/pathao/locations",
     pathaoPrice: "integrations/pathao/price",
     couriers: "integrations/couriers",
+    metaStudio: "integrations/meta",
   },
   billing: {
     publicPackages: "billing/public/packages",
