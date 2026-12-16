@@ -7,6 +7,7 @@ import { Toaster } from "sonner";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
 import { OfflineBanner } from "@/components/pwa/offline-banner";
 import { SwUpdateBanner } from "@/components/pwa/sw-update-banner";
+import { WebVitalsReporter } from "@/components/observability/WebVitalsReporter";
 import { PwaInstallProvider } from "@/lib/pwa/use-pwa-install";
 import { tenantsApi } from "@/lib/api/modules/tenants.api";
 import { applyBrandPaletteToDocument } from "@/lib/theme/brand-palette";
@@ -83,6 +84,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       <QueryClientProvider client={queryClient}>
         <PwaInstallProvider>
           <PlatformBrandBootstrap />
+          <WebVitalsReporter />
           <OfflineBanner />
           <SwUpdateBanner />
           {children}
