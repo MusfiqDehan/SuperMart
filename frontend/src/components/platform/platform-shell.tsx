@@ -11,6 +11,7 @@ import {
   Building2,
   CreditCard,
   FileSearch,
+  HeartPulse,
   KeyRound,
   LayoutDashboard,
   Layers,
@@ -66,6 +67,7 @@ const PLATFORM_NAV_GROUPS: Array<NavGroup & { moduleMap?: Record<string, string>
   {
     label: "System",
     items: [
+      { label: "System Health", href: "/platform/system-health", icon: HeartPulse },
       { label: "Settings", href: "/platform/settings", icon: Settings },
       { label: "Integrations", href: "/platform/integrations", icon: Plug },
     ],
@@ -75,6 +77,7 @@ const PLATFORM_NAV_GROUPS: Array<NavGroup & { moduleMap?: Record<string, string>
 const ROUTE_TO_MODULE: Record<string, string> = {
   "/platform/dashboard": "platform.dashboard",
   "/platform/analytics": "platform.dashboard",
+  "/platform/system-health": "platform.dashboard",
   "/platform/tenants": "platform.tenants",
   "/platform/subscriptions": "platform.subscriptions",
   "/platform/plans": "platform.packages",
