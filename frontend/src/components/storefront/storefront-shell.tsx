@@ -12,6 +12,7 @@ import { getThemeDefinition } from "@/themes/registry";
 import { CartDrawer } from "@/themes/shared/commerce-primitives";
 import { BrandThemeSync } from "@/components/brand/brand-theme-sync";
 import { PwaInstallBanner } from "@/components/pwa/install-prompt";
+import { MetaSocialDock } from "@/components/storefront/meta-social-dock";
 import { storefrontApi } from "@/lib/api/modules/storefront.api";
 import { useStorefrontCartStore } from "@/stores/storefront-cart.store";
 
@@ -56,7 +57,10 @@ export function StorefrontShell({
     const onMessage = (ev: MessageEvent) => {
       if (ev.origin !== window.location.origin) return;
       if (ev.data?.type === "SUPERMART_STOREFRONT_PREVIEW" && ev.data.config) {
-        setConfig(normalizeStorefrontConfig({ published_config: ev.data.config }));
+        setConfig((prev) => ({
+          ...normalizeStorefrontConfig({ published_config: ev.data.config }),
+          socialDock: prev.socialDock,
+        }));
       }
     };
     window.addEventListener("message", onMessage);
@@ -133,6 +137,7 @@ export function StorefrontShell({
         <main className="flex-1">{children}</main>
         <Footer config={config} />
         <CartDrawer currency={config.currency} />
+        <MetaSocialDock dock={config.socialDock} />
       </div>
     </StorefrontContext.Provider>
   );
