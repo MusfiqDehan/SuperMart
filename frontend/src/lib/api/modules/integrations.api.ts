@@ -3,17 +3,23 @@
 import { apiRequest } from "@/lib/api/client";
 import { API } from "@/lib/api/endpoints";
 
-export type PluginCategorySlug = "auth" | "email" | "payment" | "courier";
+export type PluginCategorySlug = "auth" | "email" | "payment" | "courier" | "social";
 
 export type PluginSlug =
   | "google_oauth"
+  | "meta_oauth"
   | "gmail_smtp"
   | "bkash_personal"
   | "bkash_merchant"
   | "sslcommerz"
   | "stripe"
   | "steadfast_courier"
-  | "pathao_courier";
+  | "pathao_courier"
+  | "meta_suite"
+  | "facebook_page"
+  | "instagram"
+  | "threads"
+  | "whatsapp";
 
 export interface PluginCategory {
   slug: PluginCategorySlug;
@@ -52,6 +58,7 @@ export interface PluginMetadata {
   name: string;
   category: PluginCategorySlug;
   feature_key: string;
+  parent_feature_key?: string;
   short_description: string;
   description: string;
   supports_platform_config: boolean;
@@ -100,6 +107,9 @@ export interface PlatformPluginDetail extends PluginMetadata {
   global_enabled: boolean;
   callback_url?: string;
   webhook_url?: string;
+  data_deletion_url?: string;
+  threads_callback_url?: string;
+  meta_login_callback_url?: string;
   packages: PlatformPluginPackageRow[];
   tenants: PlatformPluginTenantRow[];
   platform_config: StoredIntegrationConfig | null;
@@ -108,6 +118,7 @@ export interface PlatformPluginDetail extends PluginMetadata {
 export interface TenantPluginItem extends PluginMetadata {
   can_edit: boolean;
   platform_google_ready?: boolean;
+  platform_meta_ready?: boolean;
   config: StoredIntegrationConfig;
 }
 
@@ -178,6 +189,7 @@ export interface SteadFastFraudCheckResult {
 
 export const ALL_PLUGIN_FEATURE_KEYS = [
   "integration_google_oauth",
+  "integration_meta_oauth",
   "integration_gmail_smtp",
   "integration_bkash_personal",
   "integration_bkash_merchant",
@@ -185,6 +197,11 @@ export const ALL_PLUGIN_FEATURE_KEYS = [
   "integration_stripe",
   "integration_steadfast",
   "integration_pathao",
+  "integration_meta_suite",
+  "integration_facebook_page",
+  "integration_instagram",
+  "integration_threads",
+  "integration_whatsapp",
 ] as const;
 
 export const integrationsApi = {
@@ -207,6 +224,7 @@ export const integrationsApi = {
       global_enabled?: boolean;
       package_ids?: string[];
       tenant_overrides?: Record<string, "inherit" | "enable" | "disable">;
+      cascade_children?: boolean;
     }
   ) =>
     apiRequest<PlatformPluginDetail>(`${API.platform.integrations}/${slug}/access`, {
@@ -256,9 +274,10 @@ export const integrationsApi = {
     }),
 
   getPlatformAuthProviders: () =>
-    apiRequest<{ google_oauth_enabled: boolean }>(API.platform.authProviders, {
-      realm: "public",
-    }),
+    apiRequest<{ google_oauth_enabled: boolean; meta_oauth_enabled?: boolean }>(
+      API.platform.authProviders,
+      { realm: "public" }
+    ),
 
   // Tenant Admin
   listTenant: () =>
