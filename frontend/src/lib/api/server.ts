@@ -1,6 +1,10 @@
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
+import { SpanKind, trace } from "@opentelemetry/api";
 import type { ApiEnvelope } from "@/lib/api/errors";
+import { injectTraceHeaders } from "@/lib/observability/tracing";
+
+const ssrTracer = trace.getTracer("supermart.frontend.ssr");
 
 const INTERNAL_API_URL = (
   process.env.INTERNAL_API_URL || "http://localhost:8002"
@@ -13,32 +17,42 @@ const cachedInternalFetch = cache(
     cookieHeader: string,
     revalidate: number | false
   ): Promise<{ ok: boolean; status: number; data: unknown; message?: string }> => {
-    const reqHeaders: Record<string, string> = {
+    const reqHeaders = new Headers({
       Accept: "application/json",
       Host: host || "localhost",
       "X-Requested-With": "XMLHttpRequest",
-    };
+    });
     if (cookieHeader) {
-      reqHeaders.Cookie = cookieHeader;
+      reqHeaders.set("Cookie", cookieHeader);
     }
 
-    try {
-      const res = await fetch(url, {
-        method: "GET",
-        headers: reqHeaders,
-        cache: revalidate === false ? "no-store" : "force-cache",
-        next: typeof revalidate === "number" ? { revalidate } : undefined,
-      });
-      const json = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
-      return {
-        ok: res.ok && json?.success !== false,
-        status: res.status,
-        data: (json && "data" in json ? json.data : null) ?? null,
-        message: json?.message,
-      };
-    } catch {
-      return { ok: false, status: 502, data: null, message: "Backend unreachable" };
-    }
+    return ssrTracer.startActiveSpan(
+      "ssr.api_fetch",
+      { kind: SpanKind.CLIENT, attributes: { "http.request.method": "GET" } },
+      async (span) => {
+        injectTraceHeaders(reqHeaders);
+        try {
+          const res = await fetch(url, {
+            method: "GET",
+            headers: reqHeaders,
+            cache: revalidate === false ? "no-store" : "force-cache",
+            next: typeof revalidate === "number" ? { revalidate } : undefined,
+          });
+          span.setAttribute("http.response.status_code", res.status);
+          const json = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
+          return {
+            ok: res.ok && json?.success !== false,
+            status: res.status,
+            data: (json && "data" in json ? json.data : null) ?? null,
+            message: json?.message,
+          };
+        } catch {
+          return { ok: false, status: 502, data: null, message: "Backend unreachable" };
+        } finally {
+          span.end();
+        }
+      }
+    );
   }
 );
 
