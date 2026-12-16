@@ -9,6 +9,7 @@ interface PluginBrandIconProps {
 
 const FRAME_STYLES: Record<string, string> = {
   google_oauth: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
+  meta_oauth: "bg-[#1877F2]/10 text-[#1877F2] border-[#1877F2]/25",
   gmail_smtp: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",
   bkash_personal: "bg-pink-600/10 text-pink-600 dark:text-pink-400 border-pink-500/25",
   bkash_merchant: "bg-rose-600/10 text-rose-600 dark:text-rose-400 border-rose-500/25",
@@ -16,6 +17,13 @@ const FRAME_STYLES: Record<string, string> = {
   stripe: "bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/25",
   steadfast_courier: "bg-emerald-600/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25",
   pathao_courier: "bg-orange-600/10 text-orange-600 dark:text-orange-400 border-orange-500/25",
+  meta_suite: "bg-[#0668E1]/10 text-[#0668E1] border-[#0668E1]/25",
+  facebook_page: "bg-[#1877F2]/10 text-[#1877F2] border-[#1877F2]/25",
+  facebook_messenger: "bg-[#0084FF]/10 text-[#0084FF] border-[#0084FF]/25",
+  instagram: "bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400 border-fuchsia-500/25",
+  instagram_dm: "bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400 border-fuchsia-500/25",
+  threads: "bg-zinc-900/10 text-zinc-900 dark:bg-zinc-100/10 dark:text-zinc-100 border-zinc-500/25",
+  whatsapp: "bg-[#25D366]/12 text-[#16A34A] dark:text-[#25D366] border-[#25D366]/30",
 };
 
 const SIZE_CLASSES = {
@@ -57,6 +65,31 @@ export function PluginBrandIcon({ slug, size = "md" }: PluginBrandIconProps) {
             fill="#EA4335"
             d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.63l3.99 3.11c.95-2.85 3.6-4.96 6.72-4.96Z"
           />
+        </svg>
+      ) : slug === "meta_oauth" || slug === "facebook_page" || slug === "facebook_messenger" ? (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={svgClass}>
+          <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.41c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.236 2.686.236v2.97h-1.514c-1.491 0-1.956.93-1.956 1.886v2.268h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073Z" />
+        </svg>
+      ) : slug === "meta_suite" ? (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" className={svgClass}>
+          <path d="M4.2 16.2c-1.6-2.4-1.5-6.6.8-8.7 2.2-2 4.7-.5 7 3.5 2.3-4 4.8-5.5 7-3.5 2.3 2.1 2.4 6.3.8 8.7-1.6 2.3-4.3 1.7-6.3-1.5L12 12.3l-1.5 2.4c-2 3.2-4.7 3.8-6.3 1.5Z" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : slug === "instagram" || slug === "instagram_dm" ? (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={svgClass}>
+          <rect x="3" y="3" width="18" height="18" rx="5" />
+          <circle cx="12" cy="12" r="4" />
+          <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      ) : slug === "threads" ? (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={svgClass}>
+          <path d="M19.5 11.5c0-4.7-3.1-8-7.5-8-4.7 0-8 3.6-8 8.5s3.3 8.5 8 8.5c3.5 0 6.1-1.6 7.3-4.2" strokeLinecap="round" />
+          <path d="M15.2 12.3c0 2.1-1.3 3.4-3.1 3.4-1.5 0-2.6-.9-2.6-2.2 0-1.4 1.2-2.2 3.1-2.2.9 0 1.8.2 2.6.6v-1.2c0-1.6-1-2.6-2.8-2.6-1.3 0-2.4.5-3.1 1.3" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M15.2 12.3c1.6.8 2.8 2 2.8 3.7" strokeLinecap="round" />
+        </svg>
+      ) : slug === "whatsapp" ? (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={svgClass}>
+          <path d="M20.5 11.7a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.4-4.2a8.5 8.5 0 1 1 15.6-4.6Z" strokeLinejoin="round" />
+          <path d="M9.5 9.2c.3-.5.7-.5 1 0l.7 1.3c.2.4.1.8-.2 1.1l-.4.4c.5 1 1.4 1.9 2.4 2.4l.4-.4c.3-.3.7-.4 1.1-.2l1.3.7c.5.3.5.7 0 1-.8.8-2.2.9-3.6.2-1.8-.9-3.4-2.5-4.3-4.3-.7-1.4-.6-2.8.2-3.6Z" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       ) : slug === "gmail_smtp" ? (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={svgClass}>
