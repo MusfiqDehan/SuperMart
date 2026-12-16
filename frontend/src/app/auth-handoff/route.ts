@@ -47,7 +47,9 @@ export async function GET(request: NextRequest) {
   const exchangeEndpoint =
     source === "google"
       ? `${INTERNAL_API_URL}/api/v1/integrations/google/handoff/exchange/`
-      : `${INTERNAL_API_URL}/api/v1/tenancy/auth/handoff/exchange/`;
+      : source === "meta"
+        ? `${INTERNAL_API_URL}/api/v1/integrations/meta-auth/handoff/exchange/`
+        : `${INTERNAL_API_URL}/api/v1/tenancy/auth/handoff/exchange/`;
 
   const upstream = await fetch(exchangeEndpoint, {
     method: "POST",
