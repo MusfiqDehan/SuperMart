@@ -40,7 +40,42 @@ describe("Integrations 4-layer hierarchical gating", () => {
     expect(hasTenantPermission(access, "integration_pathao", "view")).toBe(false);
     expect(hasTenantPermission(access, "integration_bkash_merchant", "view")).toBe(false);
     expect(hasTenantPermission(access, "integration_stripe", "view")).toBe(false);
+    expect(hasTenantPermission(access, "integration_meta_oauth", "view")).toBe(false);
+    expect(hasTenantPermission(access, "integration_meta_suite", "view")).toBe(false);
+    expect(hasTenantPermission(access, "integration_facebook_page", "view")).toBe(false);
+    expect(hasTenantPermission(access, "integration_instagram", "view")).toBe(false);
+    expect(hasTenantPermission(access, "integration_threads", "view")).toBe(false);
+    expect(hasTenantPermission(access, "integration_whatsapp", "view")).toBe(false);
     expect(ALL_PLUGIN_FEATURE_KEYS).toContain("integration_stripe");
+    expect(ALL_PLUGIN_FEATURE_KEYS).toContain("integration_meta_oauth");
+    expect(ALL_PLUGIN_FEATURE_KEYS).toContain("integration_meta_suite");
+    expect(ALL_PLUGIN_FEATURE_KEYS).toContain("integration_facebook_page");
+    expect(ALL_PLUGIN_FEATURE_KEYS).toContain("integration_instagram");
+    expect(ALL_PLUGIN_FEATURE_KEYS).toContain("integration_threads");
+    expect(ALL_PLUGIN_FEATURE_KEYS).toContain("integration_whatsapp");
+  });
+
+  it("gates Meta Studio channels hierarchically under integration_meta_suite while keeping meta_oauth independent", () => {
+    const metaOauthOnly = makeTenantAccess({
+      enabled_features: ["integrations", "integration_meta_oauth"],
+    });
+    expect(hasTenantPermission(metaOauthOnly, "integration_meta_oauth", "edit")).toBe(true);
+    expect(hasTenantPermission(metaOauthOnly, "integration_meta_suite", "view")).toBe(false);
+    expect(hasTenantPermission(metaOauthOnly, "integration_facebook_page", "view")).toBe(false);
+
+    const fbAndWa = makeTenantAccess({
+      enabled_features: [
+        "integrations",
+        "integration_meta_suite",
+        "integration_facebook_page",
+        "integration_whatsapp",
+      ],
+    });
+    expect(hasTenantPermission(fbAndWa, "integration_meta_suite", "view")).toBe(true);
+    expect(hasTenantPermission(fbAndWa, "integration_facebook_page", "edit")).toBe(true);
+    expect(hasTenantPermission(fbAndWa, "integration_whatsapp", "edit")).toBe(true);
+    expect(hasTenantPermission(fbAndWa, "integration_instagram", "view")).toBe(false);
+    expect(hasTenantPermission(fbAndWa, "integration_threads", "view")).toBe(false);
   });
 
   it("enforces non-admin role permission levels on entitled plugins", () => {
