@@ -304,6 +304,16 @@ class _SubscriptionCallbackView(APIView):
                 invoice.save(update_fields=["status", "updated_at"])
             if self.final_status == TenantSubscriptionInvoice.STATUS_SUCCESS:
                 activate_tenant_subscription(invoice)
+            from shared.observability.metrics import record_payment_attempt
+
+            outcome_map = {
+                TenantSubscriptionInvoice.STATUS_SUCCESS: "success",
+                TenantSubscriptionInvoice.STATUS_CANCELLED: "cancelled",
+            }
+            record_payment_attempt(
+                gateway=invoice.gateway_slug or "other",
+                outcome=outcome_map.get(self.final_status, "failure"),
+            )
         return success_response(
             data={"tran_id": tran_id, "status": self.final_status},
             message="Payment callback processed.",

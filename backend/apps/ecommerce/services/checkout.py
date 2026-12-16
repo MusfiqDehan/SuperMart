@@ -423,6 +423,7 @@ def place_order(
         StockReservation.objects.filter(order=order).update(
             status=StockReservation.STATUS_CONSUMED
         )
+        _enqueue_whatsapp_order_confirmed(order)
     return order, guest_raw
 
 
@@ -484,7 +485,32 @@ def confirm_paid_order(order: EcommerceOrder) -> EcommerceOrder:
     OrderStatusEvent.objects.create(
         order=order, from_status=previous, to_status=order.status, is_published=True
     )
+    _enqueue_whatsapp_order_confirmed(order)
     return order
+
+
+def _enqueue_whatsapp_order_confirmed(order: EcommerceOrder) -> None:
+    try:
+        from django.db import connection
+        from apps.integrations.tasks import send_whatsapp_order_notification_task
+
+        schema_name = getattr(connection, "schema_name", "")
+        if not schema_name or schema_name == "public" or not order.phone:
+            return
+        shipping = order.shipping_snapshot or {}
+        customer_name = str(shipping.get("full_name") or order.email or "Customer")
+        transaction.on_commit(
+            lambda: send_whatsapp_order_notification_task.delay(
+                schema_name=schema_name,
+                event_kind="order_confirmed",
+                customer_phone=order.phone,
+                order_number=order.order_number,
+                customer_name=customer_name,
+                total_display=f"{order.currency} {order.grand_total}",
+            )
+        )
+    except Exception:
+        pass
 
 
 @transaction.atomic

@@ -19,6 +19,7 @@ import {
   LayoutDashboard,
   Layers,
   Lock,
+  MessageSquare,
   Package,
   Palette,
   Percent,
@@ -60,6 +61,7 @@ interface TenantNavItemDef {
 
 const INTEGRATION_PLUGIN_KEYS = [
   "integration_google_oauth",
+  "integration_meta_oauth",
   "integration_gmail_smtp",
   "integration_bkash_personal",
   "integration_bkash_merchant",
@@ -67,6 +69,18 @@ const INTEGRATION_PLUGIN_KEYS = [
   "integration_stripe",
   "integration_steadfast",
   "integration_pathao",
+  "integration_meta_suite",
+  "integration_facebook_page",
+  "integration_instagram",
+  "integration_threads",
+  "integration_whatsapp",
+];
+
+const META_SOCIAL_CHANNEL_KEYS = [
+  "integration_facebook_page",
+  "integration_instagram",
+  "integration_threads",
+  "integration_whatsapp",
 ];
 
 const HRM_FEATURE_KEYS = [
@@ -112,6 +126,13 @@ const TENANT_NAV_SPEC: Array<{ title: string; items: TenantNavItemDef[] }> = [
       { label: "Discounts & Promos", href: "/dashboard/discounts", icon: Percent, feature: "pos" },
       { label: "Shipping", href: "/dashboard/shipping", icon: Truck, feature: "storefront" },
       { label: "Payments", href: "/dashboard/payments", icon: Wallet, feature: "storefront" },
+      {
+        label: "Meta Studio",
+        href: "/dashboard/meta",
+        icon: MessageSquare,
+        feature: "integration_meta_suite",
+        requireAlsoAnyFeature: META_SOCIAL_CHANNEL_KEYS,
+      },
     ],
   },
   {
@@ -190,6 +211,18 @@ export function TenantShell({ children }: { children: ReactNode }) {
           });
         } else if (eventName.includes("stock") || eventName.includes("inventory")) {
           queryClient.invalidateQueries({ queryKey: ["inventory"] });
+        } else if (eventName.includes("meta.inbox")) {
+          queryClient.invalidateQueries({ queryKey: ["meta", "inbox"] });
+          queryClient.invalidateQueries({ queryKey: queryKeys.meta.overview });
+          toast.info(String(event.title ?? "New Meta message"), {
+            description: event.body ? String(event.body) : undefined,
+          });
+        } else if (eventName.includes("meta.comment")) {
+          queryClient.invalidateQueries({ queryKey: ["meta", "comments"] });
+          queryClient.invalidateQueries({ queryKey: ["meta", "preview"] });
+          toast.info(String(event.title ?? "New Meta comment"), {
+            description: event.body ? String(event.body) : undefined,
+          });
         } else if (eventName.includes("notification")) {
           queryClient.invalidateQueries({ queryKey: queryKeys.notifications.list("tenant") });
           toast.info(String(event.title ?? "Store notification"), {

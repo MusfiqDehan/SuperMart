@@ -9,6 +9,7 @@ import { storefrontApi } from "@/lib/api/modules/storefront.api";
 import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
 import { GoogleOAuthButton } from "@/components/integrations/google-oauth-button";
+import { MetaOAuthButton } from "@/components/integrations/meta-oauth-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -59,14 +60,19 @@ export default function CustomerLoginPage() {
             {submitting ? "Signing in..." : "Sign In"}
           </Button>
         </form>
-        {Boolean(sfConfig?.google_oauth_enabled) ? (
-          <div className="mt-4 space-y-3">
+        {Boolean(sfConfig?.google_oauth_enabled) || Boolean(sfConfig?.meta_oauth_enabled) ? (
+          <div className="mt-4 space-y-2.5">
             <div className="relative flex items-center justify-center text-[11px] text-muted-foreground">
               <span className="w-full border-t border-border" />
               <span className="bg-card px-2 uppercase">or</span>
               <span className="w-full border-t border-border" />
             </div>
-            <GoogleOAuthButton portal="storefront" nextPath="/account/orders" />
+            {Boolean(sfConfig?.google_oauth_enabled) ? (
+              <GoogleOAuthButton portal="storefront" nextPath="/account/orders" />
+            ) : null}
+            {Boolean(sfConfig?.meta_oauth_enabled) ? (
+              <MetaOAuthButton portal="storefront" nextPath="/account/orders" />
+            ) : null}
           </div>
         ) : null}
         <div className="mt-5 flex justify-between text-xs text-muted-foreground">

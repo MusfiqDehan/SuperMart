@@ -13,6 +13,9 @@ class CustomerAccount(BaseModel):
     google_sub = models.CharField(
         max_length=128, null=True, blank=True, unique=True, db_index=True
     )
+    meta_sub = models.CharField(
+        max_length=128, null=True, blank=True, unique=True, db_index=True
+    )
     password_hash = models.CharField(max_length=128)
     is_verified = models.BooleanField(default=False)
     last_login_at = models.DateTimeField(null=True, blank=True)

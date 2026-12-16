@@ -139,6 +139,10 @@ class StorefrontConfigView(APIView):
             PORTAL_STOREFRONT,
             is_google_login_available,
         )
+        from apps.integrations.services.meta.client import (
+            get_public_meta_storefront_dock,
+        )
+        from apps.integrations.services.meta_oauth import is_meta_login_available
 
         sslcommerz_ready, _ = is_plugin_runtime_ready(tenant, SLUG_SSLCOMMERZ)
         stripe_ready, _ = is_plugin_runtime_ready(tenant, SLUG_STRIPE)
@@ -147,6 +151,10 @@ class StorefrontConfigView(APIView):
         google_oauth_enabled = is_google_login_available(
             portal=PORTAL_STOREFRONT, tenant=tenant
         )
+        meta_oauth_enabled = is_meta_login_available(
+            portal=PORTAL_STOREFRONT, tenant=tenant
+        )
+        social_dock = get_public_meta_storefront_dock(tenant)
 
         enabled_payment_methods: list[dict] = []
         if settings_row.cod_enabled:
@@ -220,6 +228,8 @@ class StorefrontConfigView(APIView):
                 "bkash_personal_info": bkash_personal_info,
                 "enabled_payment_methods": enabled_payment_methods,
                 "google_oauth_enabled": google_oauth_enabled,
+                "meta_oauth_enabled": meta_oauth_enabled,
+                "social_dock": social_dock,
                 "flat_delivery_fee": str(settings_row.flat_delivery_fee),
                 "announcement": settings_row.announcement,
                 "commerce_cta": {
@@ -570,21 +580,28 @@ class StorefrontCheckoutView(APIView):
         cart, new_cookie = get_or_create_cart(
             account=account, cart_cookie=get_cart_token_from_request(request)
         )
-        order, guest_token = place_order(
-            cart=cart,
-            branch=branch,
-            payment_method=data["payment_method"],
-            email=data["email"],
-            phone=data.get("phone") or "",
-            shipping=data.get("shipping") or {},
-            idempotency_key=data["idempotency_key"],
-            account=account,
-            coupon_code=data.get("coupon_code") or "",
-            shipping_method_id=data.get("shipping_method_id"),
-            tenant=request.tenant,
-            bkash_sender_number=data.get("bkash_sender_number") or "",
-            bkash_trx_id=data.get("bkash_trx_id") or "",
-        )
+        from shared.observability.metrics import record_storefront_order
+
+        try:
+            order, guest_token = place_order(
+                cart=cart,
+                branch=branch,
+                payment_method=data["payment_method"],
+                email=data["email"],
+                phone=data.get("phone") or "",
+                shipping=data.get("shipping") or {},
+                idempotency_key=data["idempotency_key"],
+                account=account,
+                coupon_code=data.get("coupon_code") or "",
+                shipping_method_id=data.get("shipping_method_id"),
+                tenant=request.tenant,
+                bkash_sender_number=data.get("bkash_sender_number") or "",
+                bkash_trx_id=data.get("bkash_trx_id") or "",
+            )
+        except Exception:
+            record_storefront_order(outcome="failure")
+            raise
+        record_storefront_order(outcome="success")
         payload = {
             "order_id": str(order.id),
             "order_number": order.order_number,
@@ -689,6 +706,9 @@ class StorefrontAuthLoginView(APIView):
                 password=request.data.get("password") or "",
             )
         except ValueError as exc:
+            from shared.observability.metrics import record_login_failure
+
+            record_login_failure(portal="storefront")
             return error_response(
                 message=str(exc),
                 error_code=str(ErrorCode.INVALID_CREDENTIALS),

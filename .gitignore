@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 !.env.*.example
+.sentry-auth-token
 
 # Python
 __pycache__/

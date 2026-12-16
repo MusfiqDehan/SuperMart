@@ -128,15 +128,24 @@ class SSLCommerzService(AbstractPaymentGateway):
             ),
         }
 
-        data = self._post_form(f"{self._base}/{SESSION_API}", payload)
+        from shared.observability.metrics import record_payment_attempt
+
+        try:
+            data = self._post_form(f"{self._base}/{SESSION_API}", payload)
+        except Exception:
+            record_payment_attempt(gateway="sslcommerz", outcome="failure")
+            raise
         if data.get("status") != "SUCCESS":
+            record_payment_attempt(gateway="sslcommerz", outcome="failure")
             raise ValueError(
                 data.get("failedreason") or "SSLCommerz session init failed."
             )
 
         gateway_url = data.get("GatewayPageURL") or data.get("redirectGatewayURL")
         if not gateway_url:
+            record_payment_attempt(gateway="sslcommerz", outcome="failure")
             raise ValueError("SSLCommerz did not return a gateway URL.")
+        record_payment_attempt(gateway="sslcommerz", outcome="success")
         return {"gateway_url": gateway_url, "raw": data}
 
     def validate(self, val_id: str) -> dict[str, Any]:

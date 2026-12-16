@@ -15,12 +15,18 @@ from apps.integrations.models import PlatformIntegrationConfig, TenantIntegratio
 from apps.integrations.registry import (
     SLUG_BKASH_MERCHANT,
     SLUG_BKASH_PERSONAL,
+    SLUG_FACEBOOK_PAGE,
     SLUG_GMAIL_SMTP,
     SLUG_GOOGLE_OAUTH,
+    SLUG_INSTAGRAM,
+    SLUG_META_OAUTH,
+    SLUG_META_SUITE,
     SLUG_PATHAO,
     SLUG_SSLCOMMERZ,
     SLUG_STEADFAST,
     SLUG_STRIPE,
+    SLUG_THREADS,
+    SLUG_WHATSAPP,
     PluginDefinition,
     get_plugin_definition,
 )
@@ -90,6 +96,8 @@ def save_platform_plugin_config(
             allowed_keys=plugin.platform_secret_keys,
             clear_keys=set(data.get("clear_secrets") or []),
         )
+        if slug == SLUG_META_SUITE and not merged_secrets.get("webhook_verify_token"):
+            merged_secrets["webhook_verify_token"] = secrets.token_urlsafe(24)
         cfg.set_secrets(merged_secrets)
         if request is not None and getattr(request, "user", None) and request.user.is_authenticated:
             cfg.updated_by = request.user
@@ -268,6 +276,35 @@ def run_plugin_connection_test(
                 cache_scope=scope_name,
             )
             result = svc.test_connection()
+        elif slug == SLUG_META_OAUTH:
+            from apps.integrations.services.meta_oauth import test_meta_oauth_config
+
+            result = test_meta_oauth_config(
+                public_config=pub, secrets_dict=sec, is_platform=is_platform
+            )
+        elif slug == SLUG_META_SUITE or (
+            is_platform
+            and slug in (SLUG_FACEBOOK_PAGE, SLUG_INSTAGRAM, SLUG_THREADS, SLUG_WHATSAPP)
+        ):
+            from apps.integrations.services.meta.client import test_meta_app_credentials
+
+            result = test_meta_app_credentials(slug)
+        elif slug == SLUG_FACEBOOK_PAGE:
+            from apps.integrations.services.meta.facebook import test_facebook_page_config
+
+            result = test_facebook_page_config(public_config=pub, secrets_dict=sec)
+        elif slug == SLUG_INSTAGRAM:
+            from apps.integrations.services.meta.instagram import test_instagram_config
+
+            result = test_instagram_config(public_config=pub, secrets_dict=sec)
+        elif slug == SLUG_THREADS:
+            from apps.integrations.services.meta.threads import test_threads_config
+
+            result = test_threads_config(public_config=pub, secrets_dict=sec)
+        elif slug == SLUG_WHATSAPP:
+            from apps.integrations.services.meta.whatsapp import test_whatsapp_config
+
+            result = test_whatsapp_config(public_config=pub, secrets_dict=sec)
         else:
             raise ValueError(f"Connection test not supported for '{slug}'.")
 

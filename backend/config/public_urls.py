@@ -7,7 +7,7 @@ from django.urls import include, path, re_path
 from django.views.static import serve
 
 from config.dev_urls import dev_tooling_urlpatterns
-from config.health import readiness_health, tenant_health
+from config.health import readiness_health, sentry_test_error, tenant_health
 from apps.billing.views.subscriptions import (
     SubscriptionCancelView,
     SubscriptionFailView,
@@ -24,6 +24,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/health/tenant/", tenant_health, name="tenant-health"),
     path("api/v1/health/ready/", readiness_health, name="readiness-health"),
+    path("api/v1/health/sentry-test/", sentry_test_error, name="sentry-test-error"),
     path(
         "api/v1/tenancy/",
         include(("apps.tenancy.urls.public", "tenancy"), namespace="tenancy-public"),

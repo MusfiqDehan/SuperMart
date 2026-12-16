@@ -1,16 +1,18 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-COMPOSE_LOCAL   := docker compose -f docker-compose.local.yml
-COMPOSE_PROD    := docker compose -f docker-compose.prod.yml
-COMPOSE_TRAEFIK := docker compose -f traefik/docker-compose.traefik.yml
-BUN             := $(shell command -v bun 2>/dev/null || echo /home/musfiq/.bun/bin/bun)
+COMPOSE_LOCAL      := docker compose -f docker-compose.local.yml
+COMPOSE_PROD       := docker compose -f docker-compose.prod.yml
+COMPOSE_TRAEFIK    := docker compose -f traefik/docker-compose.traefik.yml
+COMPOSE_MONITORING := docker compose --env-file traefik/.env -f traefik/docker-compose.monitoring.yml
+BUN                := $(shell command -v bun 2>/dev/null || echo /home/musfiq/.bun/bin/bun)
 
 SERVICE ?=
 ARGS    ?=
 
 .PHONY: help \
 	up up-build down down-v restart ps logs logs-fe logs-be stats health \
+	obs-up obs-down monitoring-up \
 	traefik-up traefik-down prod-up prod-build prod-down prod-ps prod-logs prod-migrate prod-sync-domains \
 	be-shell django-shell migrate makemigrations seed sync-features test-be \
 	fe-shell fe-install typecheck lint build test-fe test-e2e check check-all
@@ -55,7 +57,18 @@ logs-be: ## Tail local backend logs
 
 stats: ## Show CPU/RAM/IO stats for local containers
 	docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.BlockIO}}" \
-		supermart-frontend-local supermart-backend-local supermart-db-local supermart-redis-local
+		supermart-frontend-local supermart-backend-local supermart-db-local supermart-redis-local $$(docker ps -q -f name=^supermart-otel-lgtm-local$$ | xargs -r docker inspect --format '{{.Name}}' | sed 's/^\///')
+
+##@ Observability (Opt-in local Grafana LGTM at http://localhost:3300)
+obs-up: ## Start local stack with OTel + Grafana LGTM (Grafana at http://localhost:3300)
+	OTEL_SDK_DISABLED=false $(COMPOSE_LOCAL) --profile observability up -d
+
+obs-down: ## Stop local Grafana LGTM and disable local OTel SDKs
+	$(COMPOSE_LOCAL) --profile observability stop otel-lgtm
+	OTEL_SDK_DISABLED=true $(COMPOSE_LOCAL) up -d
+
+monitoring-up: ## (VPS) Start or refresh the shared monitoring stack (Collector, Tempo, Alloy, Prometheus, Grafana)
+	$(COMPOSE_MONITORING) up -d
 
 health: ## Check local frontend & backend health endpoints
 	@curl -fsS http://localhost:3002/healthz && echo ""

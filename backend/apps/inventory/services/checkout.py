@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from decimal import Decimal
 
 from django.db import IntegrityError, connection, transaction
+from opentelemetry import trace
+
+from shared.observability.metrics import record_pos_checkout
 
 from apps.branch.models import Branch
 from apps.inventory.models import (
@@ -102,8 +106,58 @@ def _validate_payment_methods(branch: Branch, payments: list[dict]) -> None:
 
 class CheckoutService:
     @classmethod
-    @transaction.atomic
     def checkout(
+        cls,
+        *,
+        branch: Branch,
+        cashier,
+        lines: list[dict],
+        payments: list[dict],
+        customer: Customer | None = None,
+        coupon_code: str | None = None,
+        voucher_code: str | None = None,
+        loyalty_points: int = 0,
+        idempotency_key: str | None = None,
+        notes: str = "",
+    ) -> Sale:
+        tracer = trace.get_tracer("supermart.pos")
+        started = time.monotonic()
+        with tracer.start_as_current_span(
+            "pos.checkout",
+            attributes={
+                "pos.line_count": len(lines or []),
+                "pos.payment_count": len(payments or []),
+            },
+        ) as span:
+            try:
+                sale = cls._checkout_tx(
+                    branch=branch,
+                    cashier=cashier,
+                    lines=lines,
+                    payments=payments,
+                    customer=customer,
+                    coupon_code=coupon_code,
+                    voucher_code=voucher_code,
+                    loyalty_points=loyalty_points,
+                    idempotency_key=idempotency_key,
+                    notes=notes,
+                )
+            except Exception as exc:
+                span.record_exception(exc)
+                record_pos_checkout(
+                    outcome="failure",
+                    duration_seconds=time.monotonic() - started,
+                )
+                raise
+            record_pos_checkout(
+                outcome="success",
+                duration_seconds=time.monotonic() - started,
+            )
+            return sale
+
+    @classmethod
+    @transaction.atomic
+    def _checkout_tx(
         cls,
         *,
         branch: Branch,

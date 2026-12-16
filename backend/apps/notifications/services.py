@@ -62,6 +62,10 @@ def emit_notification(
         payload=payload or {},
         is_published=True,
     )
+    if event_type == "inventory.low_stock":
+        from shared.observability.metrics import record_stock_alert
+
+        record_stock_alert()
     schema_name = getattr(connection, "schema_name", get_public_schema_name())
     group = (
         platform_group_name()

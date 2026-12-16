@@ -32,6 +32,8 @@ class TenantSelfRegistrationView(PublicAPIView):
         )
         serializer.is_valid(raise_exception=True)
         payload = serializer.validated_data
+        from shared.observability.metrics import record_tenant_signup
+
         try:
             _, invitation, domain = TenantRegistrationService.start_self_registration(
                 subdomain=payload["subdomain"],
@@ -43,11 +45,14 @@ class TenantSelfRegistrationView(PublicAPIView):
                 request=request,
             )
         except ValueError as exc:
+            record_tenant_signup(outcome="failure")
             return error_response(
                 message=str(exc),
                 error_code=str(ErrorCode.VALIDATION_ERROR),
                 http_status=status.HTTP_400_BAD_REQUEST,
             )
+
+        record_tenant_signup(outcome="success")
 
         return success_response(
             data={

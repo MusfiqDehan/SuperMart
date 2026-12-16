@@ -127,6 +127,31 @@ export interface PlatformCouponRecord {
   is_active: boolean;
 }
 
+export interface PlatformSystemHealthSnapshot {
+  degraded: boolean;
+  degraded_reason?: string;
+  grafana_url?: string;
+  cache_ttl_seconds?: number;
+  metrics?: {
+    uptime_percent?: number | null;
+    requests_per_second?: number | null;
+    error_rate_percent?: number | null;
+    p95_latency_ms?: number | null;
+    pos_checkout_p95_ms?: number | null;
+    celery_queue_depth?: number | null;
+    celery_workers_online?: number | null;
+    db_connections_percent?: number | null;
+    redis_memory_percent?: number | null;
+    payment_success_ratio_24h_percent?: number | null;
+    slo_error_budget_remaining_percent?: number | null;
+  };
+  top_tenants_by_errors?: Array<{
+    tenant: string;
+    error_rate_percent: number;
+    requests_per_second: number;
+  }>;
+}
+
 export const platformApi = {
   getMe: () => apiRequest<Record<string, unknown>>(API.platform.me, { realm: "platform" }),
   updateMe: (body: Record<string, unknown>) =>
@@ -137,6 +162,11 @@ export const platformApi = {
   getDashboardOverview: (params?: { days?: number; from_date?: string; to_date?: string }) =>
     apiRequest<PlatformDashboardOverview>(API.platform.dashboard, {
       query: params,
+      realm: "platform",
+    }),
+  getSystemHealth: (refresh?: boolean) =>
+    apiRequest<PlatformSystemHealthSnapshot>(API.platform.systemHealth, {
+      query: refresh ? { refresh: "1" } : undefined,
       realm: "platform",
     }),
 

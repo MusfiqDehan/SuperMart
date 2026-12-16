@@ -14,6 +14,7 @@ import { ApiError } from "@/lib/api/errors";
 import { resolveWorkspaceHomeRoute } from "@/lib/auth/workspace-landing";
 import { queryKeys } from "@/lib/api/query-keys";
 import { GoogleOAuthButton } from "@/components/integrations/google-oauth-button";
+import { MetaOAuthButton } from "@/components/integrations/meta-oauth-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -126,14 +127,20 @@ export default function TenantStaffLoginPage() {
           </Button>
         </form>
 
-        {Boolean(resolvedTenant?.google_staff_oauth_enabled) ? (
-          <div className="mt-4 space-y-3">
+        {Boolean(resolvedTenant?.google_staff_oauth_enabled) ||
+        Boolean(resolvedTenant?.meta_staff_oauth_enabled) ? (
+          <div className="mt-4 space-y-2.5">
             <div className="relative flex items-center justify-center text-[11px] text-muted-foreground">
               <span className="w-full border-t border-border" />
               <span className="bg-card px-2 uppercase">or</span>
               <span className="w-full border-t border-border" />
             </div>
-            <GoogleOAuthButton portal="tenant_staff" nextPath="/dashboard/overview" />
+            {Boolean(resolvedTenant?.google_staff_oauth_enabled) ? (
+              <GoogleOAuthButton portal="tenant_staff" nextPath="/dashboard/overview" />
+            ) : null}
+            {Boolean(resolvedTenant?.meta_staff_oauth_enabled) ? (
+              <MetaOAuthButton portal="tenant_staff" nextPath="/dashboard/overview" />
+            ) : null}
           </div>
         ) : null}
 

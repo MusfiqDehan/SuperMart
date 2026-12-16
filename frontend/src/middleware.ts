@@ -7,6 +7,7 @@ const BYPASS_PREFIXES = [
   "/auth-handoff",
   "/tenant",
   "/api",
+  "/monitoring",
   "/media",
   "/layers",
   "/icons",
@@ -80,6 +81,6 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|api/|media/|layers/|icons/|healthz|sw\\.js|manifest\\.webmanifest|offline|\\.well-known|robots\\.txt|sitemap\\.xml|favicon\\.ico).*)",
+    "/((?!_next/static|_next/image|api/|monitoring|media/|layers/|icons/|healthz|sw\\.js|manifest\\.webmanifest|offline|\\.well-known|robots\\.txt|sitemap\\.xml|favicon\\.ico).*)",
   ],
 };

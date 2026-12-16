@@ -32,6 +32,7 @@ Repo-level invariants, gotchas, and context pointers for working across the **Ne
 - **Cursor pagination**: Backend views use `paginator.get_pagination_metadata()` (not `get_pagination_meta()`). Frontend tables consume `useCursorPagination()` with `DataTable`.
 - **Product serializer fields**: `/api/v1/inventory/products/` returns `price`, `cost`, `min_qty_alert`, and `images` as string URL arrays (`["/media/..."]`). Storefront product detail lives at `GET /api/v1/ecommerce/storefront/product/?slug=<slug>` (singular `product`, query param `slug` or `id`).
 - **Assets without migrations**: Singleton branding assets (`platform_favicon`, `platform_social_cover`, `storefront_favicon`, `storefront_social_cover`) attach via `AssetAttachmentService` using `role="thumbnail"` or `role="cover"`.
+- **Observability & metric cardinality**: Backend observability lives in `backend/shared/observability/` (structlog JSON, OpenTelemetry traces/metrics, Sentry scrubbing) and frontend observability in `frontend/src/lib/observability/` + `src/instrumentation.ts`. Never add `tenant`, `user_id`, or raw URL paths as Prometheus labels outside the dedicated `supermart_tenant_*` RED metrics.
 
 ## Completion Gate
 
@@ -47,4 +48,5 @@ Before closing a task, verify every relevant check is green:
 - **App Router segments, middleware rewrites, and auth portals** → read `docs/route-map.md` when adding or moving pages.
 - **Canonical feature keys, package gating, and permission matrix** → read `docs/feature-matrix.md` when wiring feature or RBAC gates.
 - **System architecture, caching, and WebSocket events** → read `docs/architecture.md` when modifying SSR, proxies, or real-time channels.
+- **Telemetry, logging fields, metric naming, PII rules & alert runbook** → read `docs/observability.md` when adding spans, metrics, logs, or dashboards.
 - **Color tokens, typography, and component rules** → read `docs/design-system.md` when building new UI surfaces.

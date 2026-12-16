@@ -117,7 +117,7 @@ export default function PlatformIntegrationsPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           title="Registered Plugins"
-          value={String(items.length || 8)}
+          value={String(items.length || 14)}
           subtitle="Auth, SMTP, Payments & Couriers"
           icon={<Plug className="h-4 w-4 text-primary" />}
         />

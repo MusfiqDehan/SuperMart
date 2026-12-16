@@ -1,11 +1,16 @@
 """Test settings."""
 
+import os
 import tempfile
 from pathlib import Path
 
-from .base import *  # noqa: F403
+os.environ.setdefault("OTEL_SDK_DISABLED", "true")
+os.environ.setdefault("LOG_FORMAT", "json")
+
+from .base import *  # noqa: F403, E402
 
 DEBUG = True
+SENTRY_DSN = ""
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 CELERY_TASK_ALWAYS_EAGER = True

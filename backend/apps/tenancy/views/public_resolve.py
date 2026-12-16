@@ -175,17 +175,26 @@ class PublicTenantResolveView(PublicAPIView):
 
         google_staff_oauth_enabled = False
         google_storefront_oauth_enabled = False
+        meta_staff_oauth_enabled = False
+        meta_storefront_oauth_enabled = False
         try:
             from apps.integrations.services.google_oauth import (
                 PORTAL_STOREFRONT,
                 PORTAL_TENANT_STAFF,
                 is_google_login_available,
             )
+            from apps.integrations.services.meta_oauth import is_meta_login_available
 
             google_staff_oauth_enabled = is_google_login_available(
                 portal=PORTAL_TENANT_STAFF, tenant=tenant
             )
             google_storefront_oauth_enabled = is_google_login_available(
+                portal=PORTAL_STOREFRONT, tenant=tenant
+            )
+            meta_staff_oauth_enabled = is_meta_login_available(
+                portal=PORTAL_TENANT_STAFF, tenant=tenant
+            )
+            meta_storefront_oauth_enabled = is_meta_login_available(
                 portal=PORTAL_STOREFRONT, tenant=tenant
             )
         except Exception:
@@ -218,6 +227,8 @@ class PublicTenantResolveView(PublicAPIView):
                 "social_cover": social_cover,
                 "google_staff_oauth_enabled": google_staff_oauth_enabled,
                 "google_storefront_oauth_enabled": google_storefront_oauth_enabled,
+                "meta_staff_oauth_enabled": meta_staff_oauth_enabled,
+                "meta_storefront_oauth_enabled": meta_storefront_oauth_enabled,
             },
             message="Tenant resolved.",
         )

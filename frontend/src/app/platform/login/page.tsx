@@ -11,6 +11,7 @@ import { integrationsApi } from "@/lib/api/modules/integrations.api";
 import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
 import { GoogleOAuthButton } from "@/components/integrations/google-oauth-button";
+import { MetaOAuthButton } from "@/components/integrations/meta-oauth-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -93,14 +94,19 @@ export default function PlatformLoginPage() {
           </Button>
         </form>
 
-        {providers?.google_oauth_enabled ? (
-          <div className="mt-4 space-y-3">
+        {providers?.google_oauth_enabled || providers?.meta_oauth_enabled ? (
+          <div className="mt-4 space-y-2.5">
             <div className="relative flex items-center justify-center text-[11px] text-muted-foreground">
               <span className="w-full border-t border-border" />
               <span className="bg-card px-2 uppercase">or</span>
               <span className="w-full border-t border-border" />
             </div>
-            <GoogleOAuthButton portal="platform" nextPath="/platform/dashboard" />
+            {providers?.google_oauth_enabled ? (
+              <GoogleOAuthButton portal="platform" nextPath="/platform/dashboard" />
+            ) : null}
+            {providers?.meta_oauth_enabled ? (
+              <MetaOAuthButton portal="platform" nextPath="/platform/dashboard" />
+            ) : null}
           </div>
         ) : null}
 

@@ -1,12 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   AlertTriangle,
   CheckCircle2,
+  ExternalLink,
   FlaskConical,
   Plug,
   RefreshCw,
@@ -36,6 +38,13 @@ import {
 } from "@/components/integrations/plugin-status-badge";
 import { TenantPluginDrawer } from "@/components/integrations/tenant-plugin-drawer";
 import { formatDateTime } from "@/lib/utils/format";
+
+const META_STUDIO_ROUTES: Record<string, string> = {
+  facebook_page: "/dashboard/meta/facebook",
+  instagram: "/dashboard/meta/instagram",
+  threads: "/dashboard/meta/threads",
+  whatsapp: "/dashboard/meta/whatsapp",
+};
 
 export default function TenantIntegrationsPage() {
   const queryClient = useQueryClient();
@@ -262,15 +271,75 @@ export default function TenantIntegrationsPage() {
                     </p>
                   )}
 
-                  <Button
-                    size="sm"
-                    variant={plugin.config.is_configured ? "outline" : "default"}
-                    onClick={() => setSelectedSlug(plugin.slug)}
-                    className="w-full gap-1.5 text-xs"
-                  >
-                    <Settings2 className="h-3.5 w-3.5" />
-                    {plugin.config.is_configured ? "Manage Settings" : "Configure"}
-                  </Button>
+                  {/* Compact Live Preview strip for connected Meta channels */}
+                  {META_STUDIO_ROUTES[plugin.slug] &&
+                  plugin.config.is_configured &&
+                  plugin.config.public_config?.profile_snapshot &&
+                  typeof plugin.config.public_config.profile_snapshot === "object" ? (
+                    (() => {
+                      const snap = plugin.config.public_config.profile_snapshot as Record<
+                        string,
+                        unknown
+                      >;
+                      const avatar = String(
+                        snap.picture_url ||
+                          snap.profile_picture_url ||
+                          snap.threads_profile_picture_url ||
+                          ""
+                      );
+                      const title = String(
+                        snap.name || snap.verified_name || snap.username || plugin.name
+                      );
+                      const subtitle = String(
+                        snap.display_phone_number ||
+                          (snap.username ? `@${snap.username}` : "") ||
+                          snap.category ||
+                          "Connected"
+                      );
+                      return (
+                        <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-subtle/50 p-2">
+                          {avatar ? (
+                            <img
+                              src={avatar}
+                              alt={title}
+                              className="h-8 w-8 rounded-full border border-border object-cover shrink-0"
+                            />
+                          ) : null}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold text-foreground">
+                              {title}
+                            </p>
+                            <p className="truncate text-[10px] text-muted-foreground">
+                              {subtitle}
+                              {snap.followers_count !== undefined
+                                ? ` · ${Number(snap.followers_count).toLocaleString()} followers`
+                                : ""}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })()
+                  ) : null}
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant={plugin.config.is_configured ? "outline" : "default"}
+                      onClick={() => setSelectedSlug(plugin.slug)}
+                      className="flex-1 gap-1.5 text-xs"
+                    >
+                      <Settings2 className="h-3.5 w-3.5" />
+                      {plugin.config.is_configured ? "Manage Settings" : "Configure"}
+                    </Button>
+                    {META_STUDIO_ROUTES[plugin.slug] ? (
+                      <Link
+                        href={META_STUDIO_ROUTES[plugin.slug]!}
+                        className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 shrink-0"
+                      >
+                        Studio <ExternalLink className="h-3 w-3" />
+                      </Link>
+                    ) : null}
+                  </div>
                 </CardContent>
               </Card>
             ))}

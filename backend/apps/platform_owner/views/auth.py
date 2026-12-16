@@ -64,12 +64,18 @@ class PlatformAuthenticationView(PublicAPIView):
                 password=payload["password"],
             )
         except PermissionError as exc:
+            from shared.observability.metrics import record_login_failure
+
+            record_login_failure(portal="platform")
             return error_response(
                 message=str(exc),
                 error_code=str(ErrorCode.PERMISSION_DENIED),
                 http_status=status.HTTP_403_FORBIDDEN,
             )
         except ValueError as exc:
+            from shared.observability.metrics import record_login_failure
+
+            record_login_failure(portal="platform")
             return error_response(
                 message=str(exc),
                 error_code=str(ErrorCode.INVALID_CREDENTIALS),

@@ -3,6 +3,7 @@ export const queryKeys = {
     me: ["platform", "me"] as const,
     permissions: ["platform", "permissions"] as const,
     dashboard: (params?: Record<string, unknown>) => ["platform", "dashboard", params] as const,
+    systemHealth: ["platform", "system-health"] as const,
     tenants: (params?: Record<string, unknown>) => ["platform", "tenants", params] as const,
     tenantDetail: (id: string) => ["platform", "tenants", id] as const,
     tenantCounts: ["platform", "tenants", "counts"] as const,
@@ -117,6 +118,17 @@ export const queryKeys = {
   },
   notifications: {
     list: (realm: string) => ["notifications", realm] as const,
+  },
+  meta: {
+    overview: ["meta", "overview"] as const,
+    preview: (channel: string) => ["meta", "preview", channel] as const,
+    posts: (params?: Record<string, unknown>) => ["meta", "posts", params] as const,
+    comments: (channel: string, postId: string) => ["meta", "comments", channel, postId] as const,
+    inboxThreads: (params?: Record<string, unknown>) => ["meta", "inbox", "threads", params] as const,
+    inboxMessages: (threadId: string) => ["meta", "inbox", "messages", threadId] as const,
+    autoReplies: ["meta", "auto-replies"] as const,
+    waTemplates: ["meta", "whatsapp", "templates"] as const,
+    waCampaigns: ["meta", "whatsapp", "campaigns"] as const,
   },
   public: {
     packages: ["public", "packages"] as const,

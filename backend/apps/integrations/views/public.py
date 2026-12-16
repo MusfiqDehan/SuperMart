@@ -831,3 +831,327 @@ class StripeTenantWebhookView(APIView):
                     outcome="cancel",
                 )
         return success_response(data={"received": True}, message="Stripe webhook processed.")
+
+
+class MetaOAuthStartView(APIView):
+    """Initiate 'Login with Facebook / Meta' OAuth 2.0 redirect."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "integrations_oauth"
+
+    @extend_schema(
+        tags=["Integrations - Public"],
+        summary="Initiate Facebook / Meta OAuth login redirect",
+    )
+    def get(self, request):
+        from apps.integrations.services.meta_oauth import (
+            PORTAL_STOREFRONT as META_STOREFRONT,
+            build_meta_login_authorize_url,
+        )
+
+        portal = (request.query_params.get("portal") or META_STOREFRONT).strip()
+        next_path = (request.query_params.get("next") or "").strip()
+        tenant = getattr(request, "tenant", None)
+        if tenant is not None and tenant.schema_name == get_public_schema_name():
+            tenant = None
+        try:
+            auth_url = build_meta_login_authorize_url(
+                request=request,
+                portal=portal,
+                tenant=tenant,
+                next_path=next_path,
+            )
+        except ValueError as exc:
+            return error_response(
+                message=str(exc),
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        return HttpResponseRedirect(auth_url)
+
+
+class MetaOAuthCallbackView(APIView):
+    """Handle Facebook / Meta Login OAuth callback and redirect with single-use handoff code."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "integrations_oauth"
+
+    @extend_schema(
+        tags=["Integrations - Public"],
+        summary="Handle Facebook / Meta Login OAuth callback",
+    )
+    def get(self, request):
+        from apps.integrations.services.meta_oauth import complete_meta_login_callback
+
+        err = (request.query_params.get("error") or "").strip()
+        code = (request.query_params.get("code") or "").strip()
+        state = (request.query_params.get("state") or "").strip()
+        if err or not code or not state:
+            msg = urllib.parse.quote(err or "meta_auth_cancelled")
+            return HttpResponseRedirect(f"/login?error={msg}")
+        try:
+            result = complete_meta_login_callback(code=code, state=state)
+        except Exception as exc:
+            msg = urllib.parse.quote(str(exc)[:180])
+            return HttpResponseRedirect(f"/login?error={msg}")
+        return HttpResponseRedirect(result["redirect_url"])
+
+
+class MetaOAuthHandoffExchangeView(APIView):
+    """Exchange single-use Meta Login handoff code for HttpOnly session cookies."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "integrations_oauth"
+
+    @extend_schema(
+        tags=["Integrations - Public"],
+        summary="Exchange Facebook / Meta Login handoff code for HttpOnly cookies",
+    )
+    def post(self, request):
+        from apps.integrations.services.meta_oauth import consume_meta_handoff
+
+        code = str((request.data or {}).get("code") or "").strip()
+        payload = consume_meta_handoff(code)
+        if not payload:
+            return error_response(
+                message="Invalid or expired Facebook login handoff code.",
+                error_code=str(ErrorCode.INVALID_CREDENTIALS),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        portal = payload.get("portal")
+        target_schema = payload.get("tenant_schema") or get_public_schema_name()
+
+        if portal == PORTAL_PLATFORM:
+            with schema_context(get_public_schema_name()):
+                user = User.objects.filter(
+                    id=payload.get("user_id"), is_active=True
+                ).first()
+                if user is None:
+                    return error_response(
+                        message="Platform user not found.",
+                        error_code=str(ErrorCode.INVALID_CREDENTIALS),
+                        http_status=status.HTTP_401_UNAUTHORIZED,
+                    )
+                user.last_login = timezone.now()
+                user.save(update_fields=["last_login", "updated_at"])
+                access, refresh = PlatformAuthService._issue_tokens(user)
+                response = success_response(
+                    data={"portal": PORTAL_PLATFORM, "email": user.email},
+                    message="Signed in with Facebook.",
+                )
+                set_platform_auth_cookies(response, access=access, refresh=refresh)
+                return response
+
+        if portal == PORTAL_TENANT_STAFF:
+            with schema_context(get_public_schema_name()):
+                tenant_obj = Tenant.objects.filter(schema_name=target_schema).first()
+            with schema_context(target_schema):
+                user = User.objects.filter(
+                    id=payload.get("user_id"), is_active=True
+                ).first()
+                if user is None:
+                    return error_response(
+                        message="Tenant user not found.",
+                        error_code=str(ErrorCode.INVALID_CREDENTIALS),
+                        http_status=status.HTTP_401_UNAUTHORIZED,
+                    )
+                user.last_login = timezone.now()
+                user.save(update_fields=["last_login", "updated_at"])
+                refresh = RefreshToken.for_user(user)
+                refresh["tenant_schema"] = target_schema
+                refresh["tenant_name"] = tenant_obj.name if tenant_obj else target_schema
+                refresh["tenant_domain"] = request.get_host().split(":", 1)[0]
+                access = refresh.access_token
+                access["tenant_schema"] = target_schema
+                response = success_response(
+                    data={"portal": PORTAL_TENANT_STAFF, "email": user.email},
+                    message="Signed in with Facebook.",
+                )
+                set_auth_cookies(response, access=str(access), refresh=str(refresh))
+                return response
+
+        if portal == PORTAL_STOREFRONT:
+            with schema_context(target_schema):
+                account = CustomerAccount.objects.filter(
+                    id=payload.get("account_id"), is_active=True
+                ).first()
+                if account is None:
+                    return error_response(
+                        message="Customer account not found.",
+                        error_code=str(ErrorCode.INVALID_CREDENTIALS),
+                        http_status=status.HTTP_401_UNAUTHORIZED,
+                    )
+                raw = create_customer_session(account, request)
+                response = success_response(
+                    data={"portal": PORTAL_STOREFRONT, "email": account.email},
+                    message="Signed in with Facebook.",
+                )
+                set_customer_session_cookie(response, raw, max_age=14 * 24 * 3600)
+                return response
+
+        return error_response(
+            message="Unsupported OAuth portal.",
+            error_code=str(ErrorCode.VALIDATION_ERROR),
+            http_status=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class MetaDataDeletionView(APIView):
+    """Meta App Review required Data Deletion Callback."""
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=["Integrations - Public"],
+        summary="Process signed Meta Data Deletion callback",
+    )
+    def post(self, request):
+        from apps.integrations.services.meta_oauth import process_meta_data_deletion
+
+        signed_request = str(
+            (request.data.get("signed_request") if isinstance(request.data, dict) else "")
+            or request.POST.get("signed_request")
+            or ""
+        ).strip()
+        try:
+            result = process_meta_data_deletion(signed_request)
+        except ValueError as exc:
+            return error_response(
+                message=str(exc),
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        from rest_framework.response import Response
+
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class MetaChannelOAuthCallbackView(APIView):
+    """Handle Meta Studio OAuth callback for Facebook Page, Instagram Business & WhatsApp."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "integrations_oauth"
+
+    @extend_schema(
+        tags=["Integrations - Public"],
+        summary="Handle Meta channel connection OAuth callback",
+    )
+    def get(self, request):
+        from apps.integrations.services.meta.facebook import (
+            complete_meta_channel_oauth_callback,
+        )
+
+        err = (request.query_params.get("error") or "").strip()
+        code = (request.query_params.get("code") or "").strip()
+        state = (request.query_params.get("state") or "").strip()
+        if err or not code or not state:
+            msg = urllib.parse.quote(err or "meta_connect_cancelled")
+            return HttpResponseRedirect(f"/dashboard/meta?error={msg}")
+        try:
+            res = complete_meta_channel_oauth_callback(code=code, state=state)
+        except Exception as exc:
+            msg = urllib.parse.quote(str(exc)[:180])
+            return HttpResponseRedirect(f"/dashboard/meta?error={msg}")
+        return HttpResponseRedirect(res["redirect_url"])
+
+
+class ThreadsOAuthCallbackView(APIView):
+    """Handle Meta Threads OAuth callback."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "integrations_oauth"
+
+    @extend_schema(
+        tags=["Integrations - Public"],
+        summary="Handle Threads channel OAuth callback",
+    )
+    def get(self, request):
+        from apps.integrations.services.meta.threads import (
+            complete_threads_oauth_callback,
+        )
+
+        err = (request.query_params.get("error") or "").strip()
+        code = (request.query_params.get("code") or "").strip()
+        state = (request.query_params.get("state") or "").strip()
+        if err or not code or not state:
+            msg = urllib.parse.quote(err or "threads_connect_cancelled")
+            return HttpResponseRedirect(f"/dashboard/meta/threads?error={msg}")
+        try:
+            res = complete_threads_oauth_callback(code=code, state=state)
+        except Exception as exc:
+            msg = urllib.parse.quote(str(exc)[:180])
+            return HttpResponseRedirect(f"/dashboard/meta/threads?error={msg}")
+        return HttpResponseRedirect(res["redirect_url"])
+
+
+class MetaWebhookView(APIView):
+    """Unified signed Meta Webhook endpoint (Facebook Page, Instagram, WhatsApp)."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "integrations_webhook"
+
+    @extend_schema(
+        tags=["Integrations - Public"],
+        summary="Verify Meta Webhook subscription challenge (hub.challenge)",
+    )
+    def get(self, request):
+        from django.http import HttpResponse
+        from apps.integrations.registry import SLUG_META_SUITE
+        from apps.integrations.services.gating import resolve_meta_app_credentials
+
+        mode = (request.query_params.get("hub.mode") or "").strip()
+        token = (request.query_params.get("hub.verify_token") or "").strip()
+        challenge = (request.query_params.get("hub.challenge") or "").strip()
+        creds = resolve_meta_app_credentials(SLUG_META_SUITE)
+        if mode == "subscribe" and token and token == creds["webhook_verify_token"]:
+            return HttpResponse(challenge, content_type="text/plain", status=200)
+        return error_response(
+            message="Invalid Meta webhook verification token.",
+            error_code=str(ErrorCode.PERMISSION_DENIED),
+            http_status=status.HTTP_403_FORBIDDEN,
+        )
+
+    @extend_schema(
+        tags=["Integrations - Public"],
+        summary="Receive signed Meta webhook events (Messenger, IG DM, WhatsApp, Comments)",
+    )
+    def post(self, request):
+        from apps.integrations.registry import SLUG_META_SUITE
+        from apps.integrations.services.gating import resolve_meta_app_credentials
+        from apps.integrations.services.meta.client import verify_meta_webhook_signature
+        from apps.integrations.services.meta.inbox_and_webhooks import (
+            process_meta_webhook_payload,
+        )
+
+        raw_body = request.body or b""
+        sig_header = request.headers.get("X-Hub-Signature-256") or ""
+        creds = resolve_meta_app_credentials(SLUG_META_SUITE)
+        if not verify_meta_webhook_signature(
+            raw_body=raw_body,
+            sig_header=sig_header,
+            app_secret=creds["app_secret"],
+        ):
+            return error_response(
+                message="Invalid Meta webhook signature.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except Exception:
+            return error_response(
+                message="Invalid webhook JSON payload.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        stats = process_meta_webhook_payload(payload if isinstance(payload, dict) else {})
+        return success_response(
+            data={"received": True, **stats}, message="Meta webhook processed."
+        )

@@ -13,4 +13,8 @@ from django.core.wsgi import get_wsgi_application
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.local")
 
+from shared.observability import bootstrap  # noqa: E402
+
+bootstrap(os.environ.get("OTEL_SERVICE_NAME", "supermart-backend"))
+
 application = get_wsgi_application()

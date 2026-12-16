@@ -17,9 +17,11 @@ from apps.ecommerce.models import CourierShipment, EcommerceOrder
 from apps.ecommerce.views.admin import scope_ecommerce_admin_queryset
 from apps.integrations.models import TenantIntegrationConfig
 from apps.integrations.registry import (
+    META_CHILD_SLUGS,
     PLUGIN_CATEGORIES,
     SLUG_BKASH_PERSONAL,
     SLUG_GOOGLE_OAUTH,
+    SLUG_META_OAUTH,
     SLUG_PATHAO,
     SLUG_STEADFAST,
     SLUG_STRIPE,
@@ -75,6 +77,8 @@ def _webhook_url_for(request, tenant, slug: str, cfg: TenantIntegrationConfig | 
         return f"{base}/api/v1/integrations/webhooks/pathao/{tenant.slug}/"
     if slug == SLUG_STRIPE:
         return f"{base}/api/v1/integrations/webhooks/stripe/{tenant.slug}/"
+    if slug in META_CHILD_SLUGS:
+        return f"{base}/api/v1/integrations/webhooks/meta/"
     return ""
 
 
@@ -116,18 +120,32 @@ class TenantIntegrationsListView(APIView):
                 slug__in=[p.slug for p in visible_plugins]
             )
         }
+        from apps.integrations.services.gating import resolve_meta_app_credentials
+        from apps.integrations.services.meta_oauth import (
+            get_meta_login_callback_url_for_display,
+        )
+
         platform_google_ready, _ = is_platform_plugin_ready(SLUG_GOOGLE_OAUTH)
+        meta_creds = resolve_meta_app_credentials(SLUG_META_OAUTH)
+        platform_meta_ready = bool(
+            meta_creds["is_enabled"] and meta_creds["app_id"] and meta_creds["app_secret"]
+        )
 
         items = []
         used_categories = set()
         for plugin in visible_plugins:
             used_categories.add(plugin.category)
             cfg = configs.get(plugin.slug)
-            callback_url = (
-                get_google_callback_url_for_display(request=request, is_platform=False)
-                if plugin.slug == SLUG_GOOGLE_OAUTH
-                else ""
-            )
+            if plugin.slug == SLUG_GOOGLE_OAUTH:
+                callback_url = get_google_callback_url_for_display(
+                    request=request, is_platform=False
+                )
+            elif plugin.slug == SLUG_META_OAUTH:
+                callback_url = get_meta_login_callback_url_for_display(
+                    request=request, is_platform=False
+                )
+            else:
+                callback_url = ""
             webhook_url = _webhook_url_for(request, tenant, plugin.slug, cfg)
             can_edit = user_can(request.user, plugin.feature_key, "edit") and not getattr(
                 tenant, "is_read_only", False
@@ -144,6 +162,8 @@ class TenantIntegrationsListView(APIView):
             }
             if plugin.slug == SLUG_GOOGLE_OAUTH:
                 item["platform_google_ready"] = platform_google_ready
+            if plugin.slug == SLUG_META_OAUTH:
+                item["platform_meta_ready"] = platform_meta_ready
             items.append(item)
 
         categories = [c for c in PLUGIN_CATEGORIES if c["slug"] in used_categories]
