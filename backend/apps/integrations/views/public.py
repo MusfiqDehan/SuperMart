@@ -262,22 +262,15 @@ class BkashMerchantCallbackView(APIView):
     def _handle_subscription_callback(
         self, *, payment_id: str, cb_status: str, tran_id: str
     ):
+        from decimal import Decimal, InvalidOperation
+        from django.db import transaction
+
+        if cb_status != "success" or not payment_id or not tran_id:
+            return HttpResponseRedirect(
+                _tenant_subscription_redirect_url(tran_id, cb_status or "failed")
+            )
+
         with schema_context(get_public_schema_name()):
-            invoice = TenantSubscriptionInvoice.objects.filter(tran_id=tran_id).first()
-            if invoice is None:
-                return HttpResponseRedirect(
-                    _tenant_subscription_redirect_url(tran_id, "failed")
-                )
-            if cb_status != "success" or not payment_id:
-                invoice.status = (
-                    TenantSubscriptionInvoice.STATUS_CANCELLED
-                    if cb_status == "cancel"
-                    else TenantSubscriptionInvoice.STATUS_FAILED
-                )
-                invoice.save(update_fields=["status", "updated_at"])
-                return HttpResponseRedirect(
-                    _tenant_subscription_redirect_url(tran_id, cb_status or "failed")
-                )
             pcfg = PlatformIntegrationConfig.objects.filter(
                 slug=SLUG_BKASH_MERCHANT
             ).first()
@@ -296,12 +289,55 @@ class BkashMerchantCallbackView(APIView):
                 cache_scope="platform",
             )
             exec_data = svc.execute_payment(payment_id)
-            if str(exec_data.get("transactionStatus") or "").lower() == "completed":
+
+        with schema_context(get_public_schema_name()), transaction.atomic():
+            invoice = (
+                TenantSubscriptionInvoice.objects.select_for_update()
+                .filter(tran_id=tran_id)
+                .first()
+            )
+            if invoice is None:
+                return HttpResponseRedirect(
+                    _tenant_subscription_redirect_url(tran_id, "failed")
+                )
+            if invoice.status == TenantSubscriptionInvoice.STATUS_SUCCESS:
+                return HttpResponseRedirect(
+                    _tenant_subscription_redirect_url(tran_id, "success")
+                )
+
+            trx_id = str(exec_data.get("trxID") or payment_id).strip()
+            merchant_inv = str(exec_data.get("merchantInvoiceNumber") or "").strip()
+            exec_currency = str(exec_data.get("currency") or "").strip().upper()
+            try:
+                exec_amount = Decimal(str(exec_data.get("amount", "")))
+            except (InvalidOperation, TypeError):
+                exec_amount = None
+
+            amount_ok = (
+                exec_amount is not None
+                and abs(exec_amount - invoice.amount) <= Decimal("0.01")
+            )
+            currency_ok = not exec_currency or exec_currency == invoice.currency.upper()
+            already_used = bool(
+                trx_id
+                and TenantSubscriptionInvoice.objects.filter(val_id=trx_id)
+                .exclude(pk=invoice.pk)
+                .exists()
+            )
+
+            if (
+                str(exec_data.get("transactionStatus") or "").lower() == "completed"
+                and merchant_inv == invoice.tran_id
+                and amount_ok
+                and currency_ok
+                and not already_used
+            ):
                 invoice.status = TenantSubscriptionInvoice.STATUS_SUCCESS
+                invoice.val_id = trx_id or None
                 invoice.validated_at = timezone.now()
                 invoice.gateway_response = {
                     **(invoice.gateway_response or {}),
-                    "trx_id": str(exec_data.get("trxID") or payment_id),
+                    "trx_id": trx_id,
                     "execution": exec_data,
                 }
                 invoice.save()
@@ -309,9 +345,6 @@ class BkashMerchantCallbackView(APIView):
                 return HttpResponseRedirect(
                     _tenant_subscription_redirect_url(tran_id, "success")
                 )
-            invoice.status = TenantSubscriptionInvoice.STATUS_FAILED
-            invoice.gateway_response = exec_data
-            invoice.save(update_fields=["status", "gateway_response", "updated_at"])
             return HttpResponseRedirect(
                 _tenant_subscription_redirect_url(tran_id, "failed")
             )
@@ -319,41 +352,27 @@ class BkashMerchantCallbackView(APIView):
     def _handle_storefront_callback(
         self, *, request, payment_id: str, cb_status: str, tran_id: str, schema_name: str
     ):
+        from decimal import Decimal, InvalidOperation
+        from django.db import transaction
+        from apps.tenancy.models import Tenant
+
         target_schema = schema_name or getattr(getattr(request, "tenant", None), "schema_name", "")
         if not target_schema or target_schema == get_public_schema_name():
             return HttpResponseRedirect("/store/order?payment=failed")
 
+        with schema_context(get_public_schema_name()):
+            if not Tenant.objects.filter(schema_name=target_schema).exists():
+                return HttpResponseRedirect("/store/order?payment=failed")
+
+        if cb_status != "success" or not payment_id or not tran_id:
+            return HttpResponseRedirect(f"/store/order?payment={cb_status or 'failed'}")
+
         with schema_context(target_schema):
-            txn = PaymentTransaction.objects.filter(
-                tran_id=tran_id, source_type="ecommerce_order"
-            ).first()
-            if txn is None:
-                return HttpResponseRedirect("/store/order?payment=failed")
-            order = EcommerceOrder.objects.filter(id=txn.source_id).first()
-            if order is None:
-                return HttpResponseRedirect("/store/order?payment=failed")
-
-            order_num = urllib.parse.quote(order.order_number)
-            if cb_status != "success" or not payment_id:
-                txn.status = (
-                    PaymentTransaction.STATUS_CANCELLED
-                    if cb_status == "cancel"
-                    else PaymentTransaction.STATUS_FAILED
-                )
-                txn.save(update_fields=["status", "updated_at"])
-                if order.status == EcommerceOrder.STATUS_PENDING_PAYMENT:
-                    release_order_stock(order, note=f"bKash Merchant {cb_status or 'failed'}")
-                    order.status = EcommerceOrder.STATUS_CANCELLED
-                    order.save(update_fields=["status", "updated_at"])
-                return HttpResponseRedirect(
-                    f"/store/order?order={order_num}&payment={cb_status or 'failed'}"
-                )
-
             tcfg = TenantIntegrationConfig.objects.filter(
                 slug=SLUG_BKASH_MERCHANT
             ).first()
             if tcfg is None:
-                return HttpResponseRedirect(f"/store/order?order={order_num}&payment=failed")
+                return HttpResponseRedirect("/store/order?payment=failed")
             pub = tcfg.public_config or {}
             sec = tcfg.get_secrets()
             svc = BkashMerchantService(
@@ -365,9 +384,58 @@ class BkashMerchantCallbackView(APIView):
                 cache_scope=target_schema,
             )
             exec_data = svc.execute_payment(payment_id)
-            if str(exec_data.get("transactionStatus") or "").lower() == "completed":
+
+        with schema_context(target_schema), transaction.atomic():
+            txn = (
+                PaymentTransaction.objects.select_for_update()
+                .filter(tran_id=tran_id, source_type="ecommerce_order")
+                .first()
+            )
+            if txn is None:
+                return HttpResponseRedirect("/store/order?payment=failed")
+            order = (
+                EcommerceOrder.objects.select_for_update()
+                .filter(id=txn.source_id)
+                .first()
+            )
+            if order is None:
+                return HttpResponseRedirect("/store/order?payment=failed")
+
+            order_num = urllib.parse.quote(order.order_number)
+            if txn.status == PaymentTransaction.STATUS_SUCCESS:
+                return HttpResponseRedirect(
+                    f"/store/order?order={order_num}&payment=success"
+                )
+
+            trx_id = str(exec_data.get("trxID") or payment_id).strip()
+            merchant_inv = str(exec_data.get("merchantInvoiceNumber") or "").strip()
+            exec_currency = str(exec_data.get("currency") or "").strip().upper()
+            try:
+                exec_amount = Decimal(str(exec_data.get("amount", "")))
+            except (InvalidOperation, TypeError):
+                exec_amount = None
+
+            amount_ok = (
+                exec_amount is not None
+                and abs(exec_amount - Decimal(order.grand_total)) <= Decimal("0.01")
+            )
+            currency_ok = not exec_currency or exec_currency == order.currency.upper()
+            already_used = bool(
+                trx_id
+                and PaymentTransaction.objects.filter(val_id=trx_id)
+                .exclude(pk=txn.pk)
+                .exists()
+            )
+
+            if (
+                str(exec_data.get("transactionStatus") or "").lower() == "completed"
+                and merchant_inv == txn.tran_id
+                and amount_ok
+                and currency_ok
+                and not already_used
+            ):
                 txn.status = PaymentTransaction.STATUS_SUCCESS
-                txn.val_id = str(exec_data.get("trxID") or payment_id)
+                txn.val_id = trx_id
                 txn.validated_at = timezone.now()
                 txn.gateway_response = exec_data
                 txn.save()
@@ -375,13 +443,6 @@ class BkashMerchantCallbackView(APIView):
                 return HttpResponseRedirect(
                     f"/store/order?order={order_num}&payment=success"
                 )
-            txn.status = PaymentTransaction.STATUS_FAILED
-            txn.gateway_response = exec_data
-            txn.save(update_fields=["status", "gateway_response", "updated_at"])
-            if order.status == EcommerceOrder.STATUS_PENDING_PAYMENT:
-                release_order_stock(order, note="bKash Merchant execution failed")
-                order.status = EcommerceOrder.STATUS_CANCELLED
-                order.save(update_fields=["status", "updated_at"])
             return HttpResponseRedirect(f"/store/order?order={order_num}&payment=failed")
 
 
@@ -601,11 +662,8 @@ class StripeCallbackView(APIView):
 
         if scope == "subscription":
             if outcome != "success" or not session_id:
-                final = _finalize_stripe_subscription(
-                    tran_id=tran_id, validation={}, outcome=outcome
-                )
                 return HttpResponseRedirect(
-                    _tenant_subscription_redirect_url(tran_id, final)
+                    _tenant_subscription_redirect_url(tran_id, outcome or "failed")
                 )
             with schema_context(get_public_schema_name()):
                 pcfg = PlatformIntegrationConfig.objects.filter(
@@ -629,14 +687,33 @@ class StripeCallbackView(APIView):
                 return HttpResponseRedirect(
                     _tenant_subscription_redirect_url(tran_id, "failed")
                 )
+            validated_tran = str(validation.get("tran_id") or "").strip()
+            if not validated_tran or (tran_id and validated_tran != tran_id):
+                return HttpResponseRedirect(
+                    _tenant_subscription_redirect_url(tran_id, "failed")
+                )
+            with schema_context(get_public_schema_name()):
+                if TenantSubscriptionInvoice.objects.filter(val_id=session_id).exclude(
+                    tran_id=validated_tran
+                ).exists():
+                    return HttpResponseRedirect(
+                        _tenant_subscription_redirect_url(validated_tran, "failed")
+                    )
             final = _finalize_stripe_subscription(
-                tran_id=tran_id or validation.get("tran_id", ""),
+                tran_id=validated_tran,
                 validation=validation,
                 outcome="success",
             )
+            if final == "success":
+                with schema_context(get_public_schema_name()):
+                    TenantSubscriptionInvoice.objects.filter(
+                        tran_id=validated_tran, val_id__isnull=True
+                    ).update(val_id=session_id)
             return HttpResponseRedirect(
-                _tenant_subscription_redirect_url(tran_id, final)
+                _tenant_subscription_redirect_url(validated_tran, final)
             )
+
+        from apps.tenancy.models import Tenant
 
         target_schema = schema_name or getattr(
             getattr(request, "tenant", None), "schema_name", ""
@@ -644,17 +721,12 @@ class StripeCallbackView(APIView):
         if not target_schema or target_schema == get_public_schema_name():
             return HttpResponseRedirect("/store/order?payment=failed")
 
+        with schema_context(get_public_schema_name()):
+            if not Tenant.objects.filter(schema_name=target_schema).exists():
+                return HttpResponseRedirect("/store/order?payment=failed")
+
         if outcome != "success" or not session_id:
-            order_num, final = _finalize_stripe_storefront(
-                schema_name=target_schema,
-                tran_id=tran_id,
-                validation={},
-                outcome=outcome,
-            )
-            qs = urllib.parse.urlencode(
-                {k: v for k, v in (("order", order_num), ("payment", final)) if v}
-            )
-            return HttpResponseRedirect(f"/store/order?{qs}")
+            return HttpResponseRedirect(f"/store/order?payment={outcome or 'failed'}")
 
         with schema_context(target_schema):
             tcfg = TenantIntegrationConfig.objects.filter(slug=SLUG_STRIPE).first()
@@ -673,9 +745,18 @@ class StripeCallbackView(APIView):
         except Exception:
             return HttpResponseRedirect("/store/order?payment=failed")
 
+        validated_tran = str(validation.get("tran_id") or "").strip()
+        if not validated_tran or (tran_id and validated_tran != tran_id):
+            return HttpResponseRedirect("/store/order?payment=failed")
+        with schema_context(target_schema):
+            if PaymentTransaction.objects.filter(val_id=session_id).exclude(
+                tran_id=validated_tran
+            ).exists():
+                return HttpResponseRedirect("/store/order?payment=failed")
+
         order_num, final = _finalize_stripe_storefront(
             schema_name=target_schema,
-            tran_id=tran_id or validation.get("tran_id", ""),
+            tran_id=validated_tran,
             validation=validation,
             outcome="success",
         )
