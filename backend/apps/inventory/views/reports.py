@@ -7,7 +7,7 @@ from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 
-from django.db.models import Count, F, Sum
+from django.db.models import Count, Sum
 from django.db.models.functions import TruncDate
 from django.http import HttpResponse
 from django.utils import timezone
@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 
 from apps.access.permissions import HasFeaturePermission
 from apps.ecommerce.models import EcommerceOrder, EcommerceOrderLine
-from apps.inventory.models import Customer, Product, Sale, SaleLine, StockLevel
+from apps.inventory.models import Customer, Sale, SaleLine, StockLevel
 from shared.responses import success_response
 from shared.tenancy.helpers import scope_queryset_by_branch_access
 
@@ -38,12 +38,21 @@ def _parse_date_range(request):
     return start_dt, end_dt
 
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value):
+    if isinstance(value, str) and value and value[0] in _CSV_FORMULA_PREFIXES:
+        return f"'{value}"
+    return value
+
+
 def _csv_response(filename: str, headers: list[str], rows: list[list]):
     buf = StringIO()
     writer = csv.writer(buf)
     writer.writerow(headers)
     for r in rows:
-        writer.writerow(r)
+        writer.writerow([_sanitize_csv_cell(cell) for cell in r])
     resp = HttpResponse(buf.getvalue(), content_type="text/csv; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="{filename}"'
     return resp
@@ -167,24 +176,30 @@ class ProductPerformanceReportView(APIView):
         start_dt, end_dt = _parse_date_range(request)
         branch = request.query_params.get("branch")
 
-        pos_lines = SaleLine.objects.filter(
-            sale__status=Sale.STATUS_COMPLETED,
-            sale__created_at__gte=start_dt,
-            sale__created_at__lte=end_dt,
+        pos_lines = scope_queryset_by_branch_access(
+            SaleLine.objects.filter(
+                sale__status=Sale.STATUS_COMPLETED,
+                sale__created_at__gte=start_dt,
+                sale__created_at__lte=end_dt,
+            ),
+            request.user,
+            branch_field="sale__branch_id",
+            branch_filter_id=branch,
         )
-        if branch:
-            pos_lines = pos_lines.filter(sale__branch_id=branch)
-        ecom_lines = EcommerceOrderLine.objects.filter(
-            order__status__in=[
-                EcommerceOrder.STATUS_CONFIRMED,
-                EcommerceOrder.STATUS_FULFILLING,
-                EcommerceOrder.STATUS_FULFILLED,
-            ],
-            order__created_at__gte=start_dt,
-            order__created_at__lte=end_dt,
+        ecom_lines = scope_queryset_by_branch_access(
+            EcommerceOrderLine.objects.filter(
+                order__status__in=[
+                    EcommerceOrder.STATUS_CONFIRMED,
+                    EcommerceOrder.STATUS_FULFILLING,
+                    EcommerceOrder.STATUS_FULFILLED,
+                ],
+                order__created_at__gte=start_dt,
+                order__created_at__lte=end_dt,
+            ),
+            request.user,
+            branch_field="order__branch_id",
+            branch_filter_id=branch,
         )
-        if branch:
-            ecom_lines = ecom_lines.filter(order__branch_id=branch)
 
         agg: dict[str, dict] = {}
         for row in (
@@ -312,22 +327,53 @@ class CustomerReportView(APIView):
     permission_classes = [HasFeaturePermission.require("customers", "view")]
 
     def get(self, request):
-        customers = Customer.objects.filter(is_active=True).order_by("-created_at")[:200]
+        branch = request.query_params.get("branch")
+        customers_qs = scope_queryset_by_branch_access(
+            Customer.objects.filter(is_active=True),
+            request.user,
+            branch_field="branch_id",
+            branch_filter_id=branch,
+        ).order_by("-created_at")[:200]
+        customers = list(customers_qs)
+        customer_ids = [c.id for c in customers]
+
+        pos_map: dict = {}
+        ecom_map: dict = {}
+        if customer_ids:
+            for row in (
+                Sale.objects.filter(
+                    customer_id__in=customer_ids, status=Sale.STATUS_COMPLETED
+                )
+                .values("customer_id")
+                .annotate(total=Sum("total"), count=Count("id"))
+            ):
+                pos_map[row["customer_id"]] = (
+                    row["total"] or Decimal("0"),
+                    int(row["count"] or 0),
+                )
+            for row in (
+                EcommerceOrder.objects.filter(
+                    customer_id__in=customer_ids,
+                    status__in=[
+                        EcommerceOrder.STATUS_CONFIRMED,
+                        EcommerceOrder.STATUS_FULFILLING,
+                        EcommerceOrder.STATUS_FULFILLED,
+                    ],
+                )
+                .values("customer_id")
+                .annotate(total=Sum("grand_total"), count=Count("id"))
+            ):
+                ecom_map[row["customer_id"]] = (
+                    row["total"] or Decimal("0"),
+                    int(row["count"] or 0),
+                )
+
         items = []
         for c in customers:
-            pos_agg = Sale.objects.filter(customer=c, status=Sale.STATUS_COMPLETED).aggregate(
-                total=Sum("total"), count=Count("id")
-            )
-            ecom_agg = EcommerceOrder.objects.filter(
-                customer=c,
-                status__in=[
-                    EcommerceOrder.STATUS_CONFIRMED,
-                    EcommerceOrder.STATUS_FULFILLING,
-                    EcommerceOrder.STATUS_FULFILLED,
-                ],
-            ).aggregate(total=Sum("grand_total"), count=Count("id"))
-            spent = (pos_agg["total"] or Decimal("0")) + (ecom_agg["total"] or Decimal("0"))
-            orders = int(pos_agg["count"] or 0) + int(ecom_agg["count"] or 0)
+            pos_total, pos_cnt = pos_map.get(c.id, (Decimal("0"), 0))
+            ecom_total, ecom_cnt = ecom_map.get(c.id, (Decimal("0"), 0))
+            spent = pos_total + ecom_total
+            orders = pos_cnt + ecom_cnt
             items.append(
                 {
                     "id": str(c.id),
