@@ -8,6 +8,7 @@ import { Copy, Lock, Truck, WifiOff } from "lucide-react";
 import { storefrontApi } from "@/lib/api/modules/storefront.api";
 import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
+import { sanitizeExternalUrl } from "@/lib/security/sanitize-url";
 import { useStorefrontContext } from "@/components/storefront/storefront-shell";
 import { useStorefrontCartStore } from "@/stores/storefront-cart.store";
 import { CheckoutSummary } from "@/themes/shared/commerce-primitives";
@@ -160,8 +161,10 @@ export default function StorefrontCheckoutPage() {
           paymentMethod === "bkash_personal" ? bkashTrxId.trim() : undefined,
       });
 
-      const gatewayUrl = res.gateway_url ?? res.payment_url ?? res.redirect_url;
-      if (typeof gatewayUrl === "string" && gatewayUrl.startsWith("http")) {
+      const gatewayUrl = sanitizeExternalUrl(
+        res.gateway_url ?? res.payment_url ?? res.redirect_url
+      );
+      if (gatewayUrl) {
         clear();
         window.location.href = gatewayUrl;
         return;
