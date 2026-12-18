@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { PlatformSystemHealthSnapshot } from "@/lib/api/modules/platform.api";
 import { PageHeader } from "@/components/dashboard/page-header";
+import { sanitizeExternalUrl } from "@/lib/security/sanitize-url";
 import { KpiCard } from "@/components/dashboard/kpi-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -51,7 +52,8 @@ export function SystemHealthView({
 }: SystemHealthViewProps) {
   const m = data?.metrics;
   const topTenants = data?.top_tenants_by_errors ?? [];
-  const grafanaUrl = data?.grafana_url || "https://grafana.musfiqdehan.com";
+  const grafanaUrl =
+    sanitizeExternalUrl(data?.grafana_url) || "https://grafana.musfiqdehan.com";
 
   return (
     <div className="space-y-6">
