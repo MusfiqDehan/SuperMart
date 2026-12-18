@@ -81,9 +81,17 @@ class TenantUserService:
         if "admin" in role_slugs and not is_tenant_admin_user(actor):
             raise PermissionError("Only tenant admins can assign the admin role.")
 
+        had_admin = UserRole.objects.filter(
+            user_id=user.id, role__slug="admin"
+        ).exists()
+        if had_admin and not is_tenant_admin_user(actor):
+            raise PermissionError("Only tenant admins can modify roles of a tenant admin.")
+
         roles = {r.slug: r for r in Role.objects.filter(slug__in=role_slugs)}
         if len(roles) != len(set(role_slugs)):
             raise ValueError("One or more role slugs are invalid.")
+
+        from shared.tenancy.helpers import assert_actor_can_assign_scope
 
         branches: dict[str, object] = {}
         warehouses: dict[str, object] = {}
@@ -111,10 +119,13 @@ class TenantUserService:
                     raise ValueError("Warehouse not found.")
                 warehouses[warehouse_key] = warehouse
 
+            assert_actor_can_assign_scope(
+                actor,
+                branch=branches.get(branch_key) if branch_key else None,
+                warehouse=warehouses.get(warehouse_key) if warehouse_key else None,
+            )
+
         is_self = actor.id == user.id
-        had_admin = UserRole.objects.filter(
-            user_id=user.id, role__slug="admin"
-        ).exists()
         will_have_admin = "admin" in role_slugs
         if is_self and had_admin and not will_have_admin:
             if cls._count_active_admins(exclude_user_id=user.id) == 0:
@@ -148,8 +159,9 @@ class TenantUserService:
 
     @classmethod
     def deactivate(cls, *, actor, user) -> None:
-        del actor
         is_admin = UserRole.objects.filter(user_id=user.id, role__slug="admin").exists()
+        if is_admin and not is_tenant_admin_user(actor):
+            raise PermissionError("Only tenant admins can deactivate a tenant admin.")
         if is_admin and cls._count_active_admins(exclude_user_id=user.id) == 0:
             raise ValueError("Cannot deactivate the last active tenant admin.")
 
@@ -184,6 +196,7 @@ class TenantUserService:
 
     @classmethod
     def serialize_user(cls, user) -> dict:
+        assignments = cls._role_assignments_for_user(user)
         return {
             "id": str(user.id),
             "email": user.email,
@@ -191,10 +204,8 @@ class TenantUserService:
             "full_name": user.full_name,
             "is_active": user.is_active,
             "email_verified": user.email_verified,
-            "role_assignments": cls._role_assignments_for_user(user),
-            "role_slugs": [
-                a["role_slug"] for a in cls._role_assignments_for_user(user)
-            ],
+            "role_assignments": assignments,
+            "role_slugs": [a["role_slug"] for a in assignments],
             "last_login": user.last_login,
             "created_at": user.created_at,
         }
