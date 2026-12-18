@@ -43,6 +43,9 @@ class EmployeeSalary(BaseModel):
     class Meta:
         unique_together = [("employee", "month", "year")]
         ordering = ["-year", "-month"]
+        indexes = [
+            models.Index(fields=["year", "month", "status"], name="idx_hrm_sal_ym_status"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.employee} - {self.month}/{self.year}"
