@@ -1,6 +1,7 @@
 /* SuperMart Production Service Worker — Multi-Tenant Safe Cross-Platform PWA */
-const STATIC_CACHE = "supermart-static-v2";
-const PUBLIC_STOREFRONT_CACHE = "supermart-public-storefront-v2";
+const STATIC_CACHE = "supermart-static-v3";
+const PUBLIC_STOREFRONT_CACHE = "supermart-public-storefront-v3";
+const MAX_PUBLIC_CACHE_ENTRIES = 60;
 
 const PRECACHE_URLS = ["/offline", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -14,11 +15,11 @@ const PUBLIC_STOREFRONT_API_ALLOWLIST = [
   "/api/v1/billing/public/packages/",
 ];
 
-const PRIVATE_PATH_PREFIXES = [
-  "/platform/",
-  "/dashboard/",
+const PRIVATE_PATH_EXACT_OR_PREFIX = [
+  "/platform",
+  "/dashboard",
   "/pos",
-  "/account/",
+  "/account",
   "/checkout",
   "/auth-handoff",
   "/api/v1/tenancy/",
@@ -37,6 +38,39 @@ const PRIVATE_PATH_PREFIXES = [
   "/api/v1/ecommerce/storefront/wishlist",
   "/api/v1/ecommerce/storefront/auth/",
 ];
+
+function isPrivatePath(path) {
+  return PRIVATE_PATH_EXACT_OR_PREFIX.some((prefix) => {
+    if (prefix.endsWith("/")) return path.startsWith(prefix);
+    return path === prefix || path.startsWith(`${prefix}/`);
+  });
+}
+
+function isCacheablePublicResponse(res) {
+  if (!res || !res.ok) return false;
+  if (res.headers.has("set-cookie")) return false;
+  const cc = (res.headers.get("cache-control") || "").toLowerCase();
+  if (cc.includes("no-store") || cc.includes("private")) return false;
+  return true;
+}
+
+async function trimCache(cache, maxEntries) {
+  const keys = await cache.keys();
+  if (keys.length <= maxEntries) return;
+  const excess = keys.length - maxEntries;
+  await Promise.all(keys.slice(0, excess).map((k) => cache.delete(k)));
+}
+
+function sanitizeNotificationUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "/";
+  try {
+    const resolved = new URL(raw, self.location.origin);
+    if (resolved.origin !== self.location.origin) return "/";
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  } catch {
+    return "/";
+  }
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -94,7 +128,7 @@ self.addEventListener("fetch", (event) => {
   const path = url.pathname;
 
   // NEVER cache private, authenticated, dashboard, checkout, or auth endpoints
-  if (PRIVATE_PATH_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+  if (isPrivatePath(path)) {
     return;
   }
 
@@ -108,9 +142,11 @@ self.addEventListener("fetch", (event) => {
       caches.match(req).then((cached) => {
         if (cached) return cached;
         return fetch(req).then((res) => {
-          if (res.ok) {
+          if (isCacheablePublicResponse(res)) {
             const copy = res.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put(req, copy));
+            event.waitUntil(
+              caches.open(STATIC_CACHE).then((cache) => cache.put(req, copy))
+            );
           }
           return res;
         });
@@ -119,17 +155,25 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Public storefront read APIs: Stale-While-Revalidate (origin-scoped by browser cache)
+  // Public storefront read APIs: Stale-While-Revalidate with event.waitUntil & cache cap
   if (PUBLIC_STOREFRONT_API_ALLOWLIST.some((prefix) => path.startsWith(prefix))) {
     event.respondWith(
       caches.open(PUBLIC_STOREFRONT_CACHE).then((cache) =>
         cache.match(req).then((cached) => {
           const networkPromise = fetch(req)
             .then((res) => {
-              if (res.ok) cache.put(req, res.clone());
+              if (isCacheablePublicResponse(res)) {
+                const copy = res.clone();
+                event.waitUntil(
+                  cache
+                    .put(req, copy)
+                    .then(() => trimCache(cache, MAX_PUBLIC_CACHE_ENTRIES))
+                );
+              }
               return res;
             })
             .catch(() => cached);
+          event.waitUntil(networkPromise.catch(() => undefined));
           return cached || networkPromise;
         })
       )
@@ -160,20 +204,23 @@ self.addEventListener("push", (event) => {
   }
 
   const brandedIcon = "/api/favicon?format=png&size=192&purpose=standard";
+  const safeUrl = sanitizeNotificationUrl(payload.url || payload.deep_link || "/");
 
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: brandedIcon,
       badge: brandedIcon,
-      data: { url: payload.deep_link || "/" },
+      data: { url: safeUrl },
     })
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || "/";
+  const targetUrl = sanitizeNotificationUrl(
+    event.notification.data && event.notification.data.url
+  );
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
