@@ -12,11 +12,10 @@ export function WebVitalsReporter() {
   const pathname = usePathname();
   const sampledRef = useRef<boolean | null>(null);
 
-  if (sampledRef.current === null) {
-    sampledRef.current = Math.random() < SAMPLE_RATE;
-  }
-
   useReportWebVitals((metric) => {
+    if (sampledRef.current === null) {
+      sampledRef.current = Math.random() < SAMPLE_RATE;
+    }
     if (!sampledRef.current) return;
     if (!TRACKED_METRICS.has(metric.name)) return;
     if (typeof window === "undefined") return;
