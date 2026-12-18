@@ -49,14 +49,19 @@ class PlatformUserService:
             raise PermissionError("Only superadmins can assign the superadmin role.")
 
         with schema_context(get_public_schema_name()):
+            had_superadmin = PlatformUserRole.objects.filter(
+                user=user, role__slug="superadmin"
+            ).exists()
+            if had_superadmin and not PlatformPermissionService.is_superadmin(actor):
+                raise PermissionError(
+                    "Only superadmins can modify roles of a superadmin user."
+                )
+
             roles = list(PlatformRole.objects.filter(slug__in=role_slugs))
             if len(roles) != len(role_slugs):
                 raise ValueError("One or more role slugs are invalid.")
 
             is_self = actor.id == user.id
-            had_superadmin = PlatformUserRole.objects.filter(
-                user=user, role__slug="superadmin"
-            ).exists()
             will_have_superadmin = "superadmin" in role_slugs
 
             if is_self and had_superadmin and not will_have_superadmin:
@@ -83,6 +88,8 @@ class PlatformUserService:
         is_superadmin = PlatformUserRole.objects.filter(
             user=user, role__slug="superadmin"
         ).exists()
+        if is_superadmin and not PlatformPermissionService.is_superadmin(actor):
+            raise PermissionError("Only superadmins can deactivate a superadmin user.")
         if (
             is_superadmin
             and cls._count_active_superadmins(exclude_user_id=user.id) == 0
