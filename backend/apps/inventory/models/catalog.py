@@ -215,6 +215,14 @@ class Product(BaseModel):
                 name="inv_product_barcode_trgm",
                 opclasses=["gin_trgm_ops"],
             ),
+            models.Index(
+                fields=["is_active", "is_published"],
+                name="inv_prod_active_pub_idx",
+            ),
+            models.Index(
+                fields=["is_active", "expires_at"],
+                name="inv_prod_active_exp_idx",
+            ),
         ]
 
     def __str__(self) -> str:
