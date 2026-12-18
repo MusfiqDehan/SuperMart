@@ -7,6 +7,11 @@ from apps.tenancy.permissions import is_public_schema_request
 
 
 def _token_has_tenant_schema(request) -> bool:
+    # Fast path: inspect already-validated JWT token on request.auth (covers both
+    # Bearer headers and httpOnly cookies without re-verifying the signature).
+    token = getattr(request, "auth", None)
+    if token is not None and hasattr(token, "get"):
+        return bool(token.get("tenant_schema"))
     auth = request.META.get("HTTP_AUTHORIZATION", "")
     if not auth.startswith("Bearer "):
         return False
@@ -16,10 +21,10 @@ def _token_has_tenant_schema(request) -> bool:
     try:
         from rest_framework_simplejwt.tokens import AccessToken
 
-        token = AccessToken(raw)
+        parsed = AccessToken(raw)
     except Exception:
         return False
-    return bool(token.get("tenant_schema"))
+    return bool(parsed.get("tenant_schema"))
 
 
 class IsPlatformUser(BasePermission):
