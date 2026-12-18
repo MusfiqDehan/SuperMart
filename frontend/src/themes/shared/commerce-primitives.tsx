@@ -54,12 +54,15 @@ export function ProductCard({
   product,
   currency = "USD",
   variant = "supermarket",
+  priority = false,
 }: {
   product: StorefrontProduct;
   currency?: string;
   variant?: "supermarket" | "minimal" | "boutique" | "marketplace";
+  priority?: boolean;
 }) {
-  const { addOrIncrement, openDrawer } = useStorefrontCartStore();
+  const addOrIncrement = useStorefrontCartStore((s) => s.addOrIncrement);
+  const openDrawer = useStorefrontCartStore((s) => s.openDrawer);
   const [busy, setBusy] = useState(false);
 
   const href = `/products/${encodeURIComponent(product.slug || product.id)}`;
@@ -122,7 +125,9 @@ export function ProductCard({
                 src={mediaUrl(product.image_url)}
                 alt={product.name}
                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                loading="lazy"
+                loading={priority ? "eager" : "lazy"}
+                decoding="async"
+                fetchPriority={priority ? "high" : undefined}
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
