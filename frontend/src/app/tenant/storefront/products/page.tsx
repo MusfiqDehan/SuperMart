@@ -2,7 +2,8 @@
 
 import { useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { storefrontApi } from "@/lib/api/modules/storefront.api";
 import { queryKeys } from "@/lib/api/query-keys";
 import { useStorefrontContext } from "@/components/storefront/storefront-shell";
@@ -25,18 +26,21 @@ function CatalogInner() {
   const [sort, setSort] = useState("");
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
+  const debouncedMinPrice = useDebouncedValue(minPrice, 250);
+  const debouncedMaxPrice = useDebouncedValue(maxPrice, 250);
 
   const queryParams = {
     search: initialSearch || undefined,
     category: category || undefined,
     sort: sort || undefined,
-    min_price: minPrice || undefined,
-    max_price: maxPrice || undefined,
+    min_price: debouncedMinPrice || undefined,
+    max_price: debouncedMaxPrice || undefined,
   };
 
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.ecommerce.catalog(queryParams),
     queryFn: () => storefrontApi.listCatalog(queryParams),
+    placeholderData: keepPreviousData,
   });
 
   const products = (data?.items ?? []).map(normalizeProduct);
