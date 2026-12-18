@@ -35,7 +35,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime, formatMoney } from "@/lib/utils/format";
 
 export default function TenantOverviewPage() {
-  const { activeBranchId } = useUiStore();
+  const activeBranchId = useUiStore((s) => s.activeBranchId);
   const { hasFeature, can } = useTenantAccess();
   const branchParam = activeBranchId || undefined;
   const hasDashboard = hasFeature("dashboard");
