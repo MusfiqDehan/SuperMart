@@ -243,6 +243,8 @@ class PackageFeaturesView(APIView):
             invalidate_public_packages,
             invalidate_tenant_features,
         )
+        from shared.responses import error_response
+        from shared.responses.error_codes import ErrorCode
 
         package = get_object_or_404(Package, pk=pk)
         if "feature_keys" in request.data and "feature_ids" not in request.data:
