@@ -17,6 +17,7 @@ import {
 import { subscriptionsApi } from "@/lib/api/modules/subscriptions.api";
 import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
+import { sanitizeExternalUrl } from "@/lib/security/sanitize-url";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { PluginBrandIcon } from "@/components/integrations/plugin-brand-icon";
@@ -110,8 +111,10 @@ export default function TenantSubscriptionPage() {
         bkash_trx_id: payload.bkash_trx_id || undefined,
       }),
     onSuccess: (res) => {
-      const gatewayUrl = res.gateway_url ?? res.payment_url ?? res.redirect_url;
-      if (typeof gatewayUrl === "string" && gatewayUrl.startsWith("http")) {
+      const gatewayUrl = sanitizeExternalUrl(
+        res.gateway_url ?? res.payment_url ?? res.redirect_url
+      );
+      if (gatewayUrl) {
         window.location.href = gatewayUrl;
         return;
       }
