@@ -31,7 +31,7 @@ import { formatMoney } from "@/lib/utils/format";
 type ReportKind = "sales" | "products" | "inventory" | "customers" | "orders";
 
 export default function TenantReportsPage() {
-  const { activeBranchId } = useUiStore();
+  const activeBranchId = useUiStore((s) => s.activeBranchId);
   const [kind, setKind] = useState<ReportKind>("sales");
   const [channel, setChannel] = useState("");
   const [dateRange, setDateRange] = useState<DateRangeValue>({ from: "", to: "" });
