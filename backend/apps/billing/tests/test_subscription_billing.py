@@ -23,12 +23,19 @@ class _FakeRequest:
         return "test-tenant.localhost"
 
 
-def _make_validated_result(amount="29.00", currency="USD", status_text="VALID"):
+def _make_validated_result(
+    amount="29.00",
+    currency="USD",
+    status_text="VALID",
+    tran_id="SUB-TEST-ABC123",
+    val_id="VAL123",
+):
     return {
         "status": status_text,
         "amount": amount,
         "currency": currency,
-        "val_id": "VAL123",
+        "tran_id": tran_id,
+        "val_id": val_id,
     }
 
 
@@ -201,7 +208,6 @@ def test_ipn_amount_mismatch_is_rejected(public_schema, tenant, tenant_domain):
 @pytest.mark.django_db
 def test_success_redirect_requires_validation(public_schema, tenant, tenant_domain):
     """The browser success redirect can no longer activate an unpaid invoice."""
-    from django.urls import reverse
 
     product = SoftwareProduct.objects.create(name="SuperMart PoS", slug="supermart-pos")
     Package.objects.create(
@@ -221,3 +227,34 @@ def test_success_redirect_requires_validation(public_schema, tenant, tenant_doma
     assert response.status_code == 400
     invoice.refresh_from_db()
     assert invoice.status == TenantSubscriptionInvoice.STATUS_PENDING
+
+
+@pytest.mark.django_db
+def test_ipn_tran_id_mismatch_is_rejected(public_schema, tenant, tenant_domain):
+    """A val_id belonging to a different transaction must never activate another invoice."""
+    product = SoftwareProduct.objects.create(name="SuperMart PoS", slug="supermart-pos")
+    Package.objects.create(
+        software_product=product,
+        name="Starter",
+        slug="starter",
+        price_monthly=29,
+        is_public=True,
+    )
+    invoice = _create_pending_invoice(tenant, product)
+    _create_gateway()
+
+    with patch("apps.billing.views.subscriptions.get_gateway") as mock_get_gateway:
+        mock_get_gateway.return_value.validate.return_value = _make_validated_result(
+            tran_id="SUB-OTHER-999"
+        )
+        client = APIClient()
+        response = client.post(
+            "/api/v1/billing/subscription/ipn/",
+            {"tran_id": invoice.tran_id, "status": "VALID", "val_id": "VAL123"},
+            format="json",
+            HTTP_HOST="localhost",
+        )
+    assert response.status_code == 400
+    invoice.refresh_from_db()
+    assert invoice.status == TenantSubscriptionInvoice.STATUS_PENDING
+    assert TenantProductSubscription.objects.filter(tenant=tenant).exists() is False
