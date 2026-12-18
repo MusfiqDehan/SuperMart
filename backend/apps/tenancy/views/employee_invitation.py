@@ -114,6 +114,7 @@ class TenantEmployeeInvitationListCreateView(ModelCRUDView):
     },
 )
 class TenantEmployeeInvitationRevokeView(ModelCRUDView):
+    http_method_names = ["delete", "options"]
     serializer_class = TenantEmployeeInvitationListSerializer
     permission_classes = [CanManageEmployeeInvitations]
     lookup_url_kwarg = "invitation_id"
@@ -124,9 +125,12 @@ class TenantEmployeeInvitationRevokeView(ModelCRUDView):
         ).filter(used_at__isnull=True)
 
     def delete(self, request, invitation_id, **kwargs):
+        # Resolve through the scoped queryset so branch managers cannot revoke
+        # invitations outside their branch/role scope.
+        invitation = self.get_object()
         try:
             TenantInvitationService.revoke(
-                invitation_id=invitation_id,
+                invitation_id=invitation.id,
                 tenant=request.tenant,
             )
         except ValueError as exc:
