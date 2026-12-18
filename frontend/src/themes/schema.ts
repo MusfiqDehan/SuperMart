@@ -1,3 +1,8 @@
+import {
+  sanitizeExternalUrl,
+  sanitizeStorefrontHref,
+} from "@/lib/security/sanitize-url";
+
 export type ThemeKey = "supermarket" | "minimal" | "boutique" | "marketplace";
 
 export interface StorefrontSection {
@@ -155,26 +160,43 @@ export function normalizeStorefrontConfig(
   const themeCandidate =
     raw?.active_theme ?? published.activeTheme ?? published.active_theme ?? "supermarket";
 
-  const rawSections = Array.isArray(published.sections)
-    ? (published.sections as StorefrontSection[])
-    : DEFAULT_SECTIONS;
+  const rawSections = (
+    Array.isArray(published.sections)
+      ? (published.sections as StorefrontSection[])
+      : DEFAULT_SECTIONS
+  ).map((section) => ({
+    ...section,
+    ctaHref: section.ctaHref
+      ? sanitizeStorefrontHref(section.ctaHref, "/products")
+      : section.ctaHref,
+  }));
 
-  const rawHeaderLinks = Array.isArray(published.headerLinks)
-    ? (published.headerLinks as StorefrontNavLink[])
-    : [
-        { label: "Home", href: "/" },
-        { label: "All Products", href: "/products" },
-        { label: "Track Order", href: "/store/order" },
-      ];
+  const rawHeaderLinks = (
+    Array.isArray(published.headerLinks)
+      ? (published.headerLinks as StorefrontNavLink[])
+      : [
+          { label: "Home", href: "/" },
+          { label: "All Products", href: "/products" },
+          { label: "Track Order", href: "/store/order" },
+        ]
+  ).map((link) => ({
+    ...link,
+    href: sanitizeStorefrontHref(link.href, "/"),
+  }));
 
-  const rawFooterLinks = Array.isArray(published.footerLinks)
-    ? (published.footerLinks as StorefrontNavLink[])
-    : [
-        { label: "Shop Catalog", href: "/products" },
-        { label: "Shopping Cart", href: "/cart" },
-        { label: "Track Order", href: "/store/order" },
-        { label: "My Account", href: "/account/orders" },
-      ];
+  const rawFooterLinks = (
+    Array.isArray(published.footerLinks)
+      ? (published.footerLinks as StorefrontNavLink[])
+      : [
+          { label: "Shop Catalog", href: "/products" },
+          { label: "Shopping Cart", href: "/cart" },
+          { label: "Track Order", href: "/store/order" },
+          { label: "My Account", href: "/account/orders" },
+        ]
+  ).map((link) => ({
+    ...link,
+    href: sanitizeStorefrontHref(link.href, "/"),
+  }));
 
   const companyLogoObj = raw?.company_logo as { url?: string } | null | undefined;
   const faviconObj = raw?.favicon as { url?: string } | null | undefined;
@@ -183,11 +205,25 @@ export function normalizeStorefrontConfig(
   const rawSocialDock = raw?.social_dock as
     | { enabled?: boolean; items?: StorefrontSocialDockItem[] }
     | undefined;
+  const sanitizedDockItems =
+    rawSocialDock && Array.isArray(rawSocialDock.items)
+      ? rawSocialDock.items
+          .map((item) => {
+            const safeUrl = sanitizeExternalUrl(item.url);
+            if (!safeUrl) return null;
+            return {
+              ...item,
+              url: safeUrl,
+              page_url: item.page_url ? sanitizeExternalUrl(item.page_url) ?? undefined : undefined,
+            };
+          })
+          .filter((i): i is NonNullable<typeof i> => i !== null)
+      : [];
   const socialDock: StorefrontSocialDock | undefined =
     rawSocialDock && Array.isArray(rawSocialDock.items)
       ? {
-          enabled: Boolean(rawSocialDock.enabled && rawSocialDock.items.length > 0),
-          items: rawSocialDock.items,
+          enabled: Boolean(rawSocialDock.enabled && sanitizedDockItems.length > 0),
+          items: sanitizedDockItems,
         }
       : undefined;
 
