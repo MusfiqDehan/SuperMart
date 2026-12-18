@@ -54,6 +54,10 @@ class Leave(BaseModel):
 
     class Meta:
         ordering = ["-from_date"]
+        indexes = [
+            models.Index(fields=["employee", "status"], name="idx_hrm_leave_emp_st"),
+            models.Index(fields=["from_date"], name="idx_hrm_leave_from_dt"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.employee} - {self.leave_type} ({self.from_date})"
