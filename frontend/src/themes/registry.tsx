@@ -60,7 +60,8 @@ function StorefrontInstallButton({ storeName }: { storeName: string }) {
 
 /* ── 1. MODERN SUPERMARKET THEME ───────────────────────────────────────────── */
 function SupermarketHeader({ config, categories }: ThemeHeaderProps) {
-  const { items, openDrawer } = useStorefrontCartStore();
+  const items = useStorefrontCartStore((s) => s.items);
+  const openDrawer = useStorefrontCartStore((s) => s.openDrawer);
   const count = items.reduce((s, i) => s + i.quantity, 0);
 
   return (
@@ -243,7 +244,8 @@ function SharedFooter({ config }: ThemeFooterProps) {
 
 /* ── 2. MINIMAL COMMERCE THEME ─────────────────────────────────────────────── */
 function MinimalHeader({ config }: ThemeHeaderProps) {
-  const { items, openDrawer } = useStorefrontCartStore();
+  const items = useStorefrontCartStore((s) => s.items);
+  const openDrawer = useStorefrontCartStore((s) => s.openDrawer);
   const count = items.reduce((s, i) => s + i.quantity, 0);
 
   return (
@@ -324,7 +326,8 @@ function MinimalHome({ config, categories, featured, newArrivals }: ThemeHomePro
 
 /* ── 3. PREMIUM BOUTIQUE THEME ─────────────────────────────────────────────── */
 function BoutiqueHeader({ config }: ThemeHeaderProps) {
-  const { items, openDrawer } = useStorefrontCartStore();
+  const items = useStorefrontCartStore((s) => s.items);
+  const openDrawer = useStorefrontCartStore((s) => s.openDrawer);
   const count = items.reduce((s, i) => s + i.quantity, 0);
 
   return (
@@ -412,7 +415,8 @@ function BoutiqueHome({ config, categories, featured, bestSellers }: ThemeHomePr
 
 /* ── 4. GROCERY MARKETPLACE THEME ──────────────────────────────────────────── */
 function MarketplaceHeader({ config }: ThemeHeaderProps) {
-  const { items, openDrawer } = useStorefrontCartStore();
+  const items = useStorefrontCartStore((s) => s.items);
+  const openDrawer = useStorefrontCartStore((s) => s.openDrawer);
   const count = items.reduce((s, i) => s + i.quantity, 0);
 
   return (
