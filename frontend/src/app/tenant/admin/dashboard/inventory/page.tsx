@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { DataTableColumnDef as ColumnDef } from "@/components/dashboard/data-table";
 import { toast } from "sonner";
 import { ArrowLeftRight, Plus } from "lucide-react";
 import { inventoryApi } from "@/lib/api/modules/inventory.api";
@@ -86,7 +86,11 @@ export default function InventoryPage() {
     onSuccess: () => {
       toast.success("Stock adjustment recorded.");
       setAdjOpen(false);
-      queryClient.invalidateQueries({ queryKey: ["inventory"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory", "stock-levels"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory", "stock-adjustments"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory", "stock-movements"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.lowStock });
+      queryClient.invalidateQueries({ queryKey: ["inventory", "dashboard"] });
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Adjustment failed."),
   });
