@@ -2,13 +2,17 @@
 
 import * as React from "react";
 import {
+  createPaginatedRowModel,
+  createSortedRowModel,
   flexRender,
-  getCoreRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable,
+  rowPaginationFeature,
+  rowSortingFeature,
+  sortFns,
+  tableFeatures,
+  useTable,
   type ColumnDef,
   type PaginationState,
+  type RowData,
   type SortingState,
 } from "@tanstack/react-table";
 import {
@@ -31,7 +35,21 @@ import { cn } from "@/lib/utils/cn";
 
 const DEFAULT_PAGE_SIZES = [10, 20, 50];
 
-export function DataTable<TData>({
+export const DATA_TABLE_FEATURES = tableFeatures({
+  rowSortingFeature,
+  rowPaginationFeature,
+  sortedRowModel: createSortedRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+  sortFns,
+});
+
+export type DataTableFeatures = typeof DATA_TABLE_FEATURES;
+export type DataTableColumnDef<
+  TData extends RowData,
+  TValue = unknown,
+> = ColumnDef<DataTableFeatures, TData, TValue>;
+
+export function DataTable<TData extends RowData>({
   columns,
   data,
   loading = false,
@@ -54,7 +72,7 @@ export function DataTable<TData>({
   searchPlaceholder = "Search...",
   className,
 }: {
-  columns: ColumnDef<TData, unknown>[];
+  columns: DataTableColumnDef<TData, unknown>[];
   data: TData[];
   loading?: boolean;
   fetching?: boolean;
@@ -93,20 +111,17 @@ export function DataTable<TData>({
     }
   }, [data.length, clientPagination.pageIndex, clientPagination.pageSize, isServerCursorMode]);
 
-  const table = useReactTable({
+  const table = useTable<DataTableFeatures, TData>({
+    features: DATA_TABLE_FEATURES,
     data,
     columns,
+    manualPagination: isServerCursorMode || disablePagination,
     state: {
       sorting,
       ...(isServerCursorMode ? {} : { pagination: clientPagination }),
     },
     onSortingChange: setSorting,
     ...(isServerCursorMode ? {} : { onPaginationChange: setClientPagination }),
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    ...(isServerCursorMode || disablePagination
-      ? {}
-      : { getPaginationRowModel: getPaginationRowModel() }),
   });
 
   const rows = table.getRowModel().rows;
@@ -211,7 +226,7 @@ export function DataTable<TData>({
                     key={row.id}
                     className="transition-colors hover:bg-muted/35"
                   >
-                    {row.getVisibleCells().map((cell) => (
+                    {row.getAllCells().map((cell) => (
                       <td key={cell.id} className="px-4 py-3 align-middle text-[13px]">
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
