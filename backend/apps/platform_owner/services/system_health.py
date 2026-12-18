@@ -103,15 +103,25 @@ def get_system_health_snapshot(*, bypass_cache: bool = False) -> dict[str, Any]:
         degraded = True
         degraded_reason = "PROMETHEUS_URL is not configured."
     else:
+        from concurrent.futures import ThreadPoolExecutor
+
         failed_count = 0
-        for key, expr in _SCALAR_QUERIES.items():
+
+        def _fetch_scalar(item):
+            k, expr = item
             try:
-                results = _query_prometheus(prom_url, expr)
-                metrics_data[key] = _extract_scalar(results)
+                return k, _extract_scalar(_query_prometheus(prom_url, expr)), None
             except (urllib.error.URLError, TimeoutError, OSError, RuntimeError, ValueError) as exc:
-                failed_count += 1
-                if not degraded_reason:
-                    degraded_reason = str(exc)
+                return k, None, str(exc)
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for key, val, err in pool.map(_fetch_scalar, _SCALAR_QUERIES.items()):
+                if err is not None:
+                    failed_count += 1
+                    if not degraded_reason:
+                        degraded_reason = err
+                else:
+                    metrics_data[key] = val
 
         if failed_count == len(_SCALAR_QUERIES):
             degraded = True
