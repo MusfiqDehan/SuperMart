@@ -178,6 +178,7 @@ class TransferService:
     def partial_approve(
         cls, transfer: StockTransfer, line_quantities: dict, user=None
     ) -> StockTransfer:
+        transfer = StockTransfer.objects.select_for_update().get(pk=transfer.pk)
         if transfer.status not in (
             StockTransfer.STATUS_DRAFT,
             StockTransfer.STATUS_PENDING,
@@ -200,13 +201,15 @@ class TransferService:
     @classmethod
     @transaction.atomic
     def reject(cls, transfer: StockTransfer, user=None) -> StockTransfer:
+        transfer = StockTransfer.objects.select_for_update().get(pk=transfer.pk)
         if transfer.status in (
             StockTransfer.STATUS_RECEIVED,
             StockTransfer.STATUS_REJECTED,
+            StockTransfer.STATUS_IN_TRANSIT,
         ):
             raise DomainAPIException(
                 error_code=ErrorCode.VALIDATION_ERROR,
-                user_message="Transfer cannot be rejected.",
+                user_message="Transfer cannot be rejected once in transit or finalized.",
             )
         transfer.status = StockTransfer.STATUS_REJECTED
         transfer.save(update_fields=["status", "updated_at"])
@@ -215,6 +218,7 @@ class TransferService:
     @classmethod
     @transaction.atomic
     def ship(cls, transfer: StockTransfer, user=None) -> StockTransfer:
+        transfer = StockTransfer.objects.select_for_update().get(pk=transfer.pk)
         if transfer.status != StockTransfer.STATUS_APPROVED:
             if transfer.status == StockTransfer.STATUS_IN_TRANSIT:
                 return transfer
