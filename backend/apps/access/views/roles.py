@@ -42,6 +42,7 @@ from shared.responses.error_codes import ErrorCode
 from shared.services.asset_attachment import serialize_asset_summary
 from shared.tenancy.helpers import (
     assert_actor_can_assign_scope,
+    assert_actor_can_manage_user,
     is_tenant_admin_user,
     scope_queryset_by_branch_access,
 )
@@ -134,6 +135,24 @@ class RoleDetailView(ModelCRUDView):
     permission_classes = [IsRoleAdmin]
     pagination_class = None
 
+    def _update(self, pk, request, partial=False):
+        instance = self.get_object()
+        if instance.is_system:
+            if not is_tenant_admin_user(request.user):
+                return error_response(
+                    message="Only tenant admins can modify system roles.",
+                    error_code=str(ErrorCode.PERMISSION_DENIED),
+                    http_status=status.HTTP_403_FORBIDDEN,
+                )
+            new_slug = request.data.get("slug")
+            if new_slug is not None and str(new_slug).strip() != instance.slug:
+                return error_response(
+                    message="System role slugs cannot be renamed.",
+                    error_code=str(ErrorCode.VALIDATION_ERROR),
+                    http_status=status.HTTP_400_BAD_REQUEST,
+                )
+        return super()._update(pk, request, partial=partial)
+
     def delete(self, request, pk, **kwargs):
         instance = self.get_object()
         if instance.is_system:
@@ -197,6 +216,36 @@ class RolePermissionsView(APIView):
         role = generics.get_object_or_404(Role, pk=role_id)
         serializer = RolePermissionsBulkSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        if not is_tenant_admin_user(request.user):
+            if role.is_system:
+                return error_response(
+                    message="Only tenant admins can modify system role permissions.",
+                    error_code=str(ErrorCode.PERMISSION_DENIED),
+                    http_status=status.HTTP_403_FORBIDDEN,
+                )
+            actor_role_ids = set(
+                UserRole.objects.filter(user_id=request.user.id).values_list(
+                    "role_id", flat=True
+                )
+            )
+            if role.id in actor_role_ids:
+                return error_response(
+                    message="You cannot modify permissions for your own role.",
+                    error_code=str(ErrorCode.PERMISSION_DENIED),
+                    http_status=status.HTTP_403_FORBIDDEN,
+                )
+            level_rank = {"none": 0, "view": 1, "edit": 2, "full": 3}
+            actor_map = get_effective_permission_map(request.user)
+            for entry in serializer.validated_data["permissions"]:
+                key = entry["feature_key"]
+                wanted_rank = level_rank.get(entry["permission_level"], 0)
+                actor_rank = level_rank.get(actor_map.get(key, "none"), 0)
+                if wanted_rank > actor_rank:
+                    return error_response(
+                        message=f"Cannot grant higher permission than you hold for '{key}'.",
+                        error_code=str(ErrorCode.PERMISSION_DENIED),
+                        http_status=status.HTTP_403_FORBIDDEN,
+                    )
         with transaction.atomic():
             existing = {p.feature_key: p for p in role.permissions.all()}
             sent_keys = set()
@@ -263,6 +312,12 @@ class UserRoleListCreateView(ModelCRUDView):
         serializer.is_valid(raise_exception=True)
         role = serializer.validated_data.get("role")
         if role is not None:
+            if role.slug == "admin" and not is_tenant_admin_user(request.user):
+                return error_response(
+                    message="Only tenant admins can assign the admin role.",
+                    error_code=str(ErrorCode.PERMISSION_DENIED),
+                    http_status=status.HTTP_403_FORBIDDEN,
+                )
             limit_error = role_assignment_capacity_exceeded(role.slug)
             if limit_error is not None:
                 return error_response(
@@ -272,6 +327,13 @@ class UserRoleListCreateView(ModelCRUDView):
                     ),
                     http_status=status.HTTP_403_FORBIDDEN,
                 )
+        target_user_id = serializer.validated_data.get("user_id")
+        if target_user_id is not None and not is_tenant_admin_user(request.user):
+            from apps.tenancy.models import User
+
+            target_user = User.objects.filter(pk=target_user_id).first()
+            if target_user is not None:
+                assert_actor_can_manage_user(request.user, target_user)
         # get_queryset() only scopes reads, so a branch-scoped role admin could
         # otherwise create an assignment pinned to a branch they cannot access.
         assert_actor_can_assign_scope(
@@ -337,8 +399,45 @@ class UserRoleDetailView(ModelCRUDView):
             branch_filter_id=self.request.query_params.get("branch"),
         )
 
+    def _update(self, pk, request, partial=False):
+        instance = self.get_object()
+        if instance.role.slug == "admin" and not is_tenant_admin_user(request.user):
+            return error_response(
+                message="Only tenant admins can modify admin role assignments.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        new_role = serializer.validated_data.get("role", instance.role)
+        if new_role is not None and new_role.slug == "admin" and not is_tenant_admin_user(request.user):
+            return error_response(
+                message="Only tenant admins can assign the admin role.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        new_branch = serializer.validated_data.get("branch", instance.branch)
+        new_warehouse = serializer.validated_data.get("warehouse", instance.warehouse)
+        assert_actor_can_assign_scope(
+            request.user, branch=new_branch, warehouse=new_warehouse
+        )
+        updated = serializer.save()
+        invalidate_user_permissions(connection.schema_name, instance.user_id)
+        if updated.user_id != instance.user_id:
+            invalidate_user_permissions(connection.schema_name, updated.user_id)
+        return success_response(
+            data=self.get_serializer(updated).data,
+            message=self.get_success_message("update"),
+        )
+
     def delete(self, request, pk, **kwargs):
         instance = self.get_object()
+        if instance.role.slug == "admin" and not is_tenant_admin_user(request.user):
+            return error_response(
+                message="Only tenant admins can remove admin role assignments.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
         user_id = instance.user_id
         instance.delete()
         invalidate_user_permissions(connection.schema_name, user_id)
