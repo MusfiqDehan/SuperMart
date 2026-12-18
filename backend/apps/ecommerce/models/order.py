@@ -101,6 +101,8 @@ class EcommerceOrder(BaseModel):
         ordering = ["-created_at"]
         indexes = [
             models.Index(fields=["status", "expires_at"], name="idx_ecom_order_expiry"),
+            models.Index(fields=["branch", "-created_at"], name="idx_ecom_order_branch_dt"),
+            models.Index(fields=["account", "-created_at"], name="idx_ecom_order_acct_dt"),
         ]
 
 
