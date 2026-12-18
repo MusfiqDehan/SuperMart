@@ -36,6 +36,7 @@ from shared.views import ModelCRUDView
     },
 )
 class TenantUserDetailView(ModelCRUDView):
+    http_method_names = ["get", "head", "options"]
     serializer_class = TenantUserDetailSerializer
     permission_classes = [CanViewTenantUsers]
     lookup_url_kwarg = "user_id"
