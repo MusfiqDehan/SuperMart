@@ -94,19 +94,22 @@ export default async function TenantStorefrontLayout({
   children: ReactNode;
 }) {
   const hdrs = await headers();
-  const host = hdrs.get("x-supermart-host") || hdrs.get("host") || "";
+  const host = resolveRequestHost(hdrs).split(":")[0] || "";
 
-  // Fire all three public tenant reads in parallel; config is deduplicated with generateMetadata via React cache()
+  // Fire all three public tenant reads in parallel with short public revalidation.
   const [resolved, configRes, categoriesRes] = await Promise.all([
     serverApiFetch<ResolvedTenant>("tenancy/public/resolve", {
       query: host ? { host } : undefined,
       forwardAuth: false,
+      revalidate: 30,
     }).catch(() => null),
     serverApiFetch<Record<string, unknown>>("ecommerce/storefront/config", {
       forwardAuth: false,
+      revalidate: 30,
     }).catch(() => null),
     serverApiFetch<Record<string, unknown>>("ecommerce/storefront/categories", {
       forwardAuth: false,
+      revalidate: 30,
     }).catch(() => null),
   ]);
 
