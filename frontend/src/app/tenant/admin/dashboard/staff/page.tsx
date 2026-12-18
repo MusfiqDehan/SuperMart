@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { DataTableColumnDef as ColumnDef } from "@/components/dashboard/data-table";
 import { toast } from "sonner";
 import { UserCheck, UserMinus, UserPlus } from "lucide-react";
 import { tenantsApi } from "@/lib/api/modules/tenants.api";
