@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowLeft, LogOut, Minus, Plus, Search, ShoppingCart, Trash2 } from "lucide-react";
 import { posApi } from "@/lib/api/modules/pos.api";
@@ -12,6 +12,7 @@ import { tenantsApi } from "@/lib/api/modules/tenants.api";
 import { useTenantAccess } from "@/lib/auth/use-tenant-access";
 import { canAccessBackofficeDashboard } from "@/lib/auth/workspace-landing";
 import { clearPrivateCachesOnLogout } from "@/lib/pwa/register-sw";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { PwaInstallButton } from "@/components/pwa/install-prompt";
 import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
@@ -33,10 +34,19 @@ interface PosCartLine {
 export default function WebPosTerminalPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { access, hasFeature } = useTenantAccess();
+  const { access, isLoading: accessLoading, isError: accessError, hasFeature } = useTenantAccess();
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [cart, setCart] = useState<PosCartLine[]>([]);
   const [paymentMethod, setPaymentMethod] = useState("cash");
+
+  useEffect(() => {
+    if (!accessLoading && (accessError || !access)) {
+      router.replace("/login?next=/pos");
+    }
+  }, [accessLoading, accessError, access, router]);
+
+  const posEnabled = Boolean(access) && hasFeature("pos");
 
   const { data: branding } = useQuery({
     queryKey: queryKeys.tenant.branding,
@@ -59,18 +69,23 @@ export default function WebPosTerminalPage() {
   }
 
   const { data: productsData, isLoading } = useQuery({
-    queryKey: queryKeys.pos.products({ search }),
-    queryFn: () => posApi.listProducts({ search: search || undefined, page_size: 48 }),
+    queryKey: queryKeys.pos.products({ search: debouncedSearch }),
+    queryFn: () =>
+      posApi.listProducts({ search: debouncedSearch || undefined, page_size: 48 }),
+    enabled: posEnabled,
+    placeholderData: keepPreviousData,
   });
 
   const { data: methodsData } = useQuery({
     queryKey: queryKeys.pos.paymentMethods,
     queryFn: () => posApi.listPaymentMethods(),
+    enabled: posEnabled,
   });
 
   const { data: todaySummary } = useQuery({
     queryKey: queryKeys.pos.todaySummary,
     queryFn: () => posApi.getTodaySummary(),
+    enabled: posEnabled,
   });
 
   const checkoutMut = useMutation({
