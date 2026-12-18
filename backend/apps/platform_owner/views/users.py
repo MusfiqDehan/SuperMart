@@ -84,6 +84,7 @@ class PlatformUserListView(ModelCRUDView):
     },
 )
 class PlatformUserDetailView(ModelCRUDView):
+    http_method_names = ["get", "head", "options"]
     serializer_class = PlatformUserListSerializer
     permission_classes = [
         IsPlatformFeaturePermission.require("platform.platform_users", "view")
