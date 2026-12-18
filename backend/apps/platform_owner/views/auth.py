@@ -22,7 +22,6 @@ from apps.tenancy.services import PasswordService, PlatformPermissionService
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from shared.auth import (
     clear_platform_auth_cookies,
-    get_platform_refresh_token_from_request,
     set_platform_auth_cookies,
 )
 from shared.responses import error_response, success_response
@@ -111,7 +110,18 @@ class PlatformTokenRefreshView(PublicAPIView):
     throttle_scope = "platform_auth_refresh"
 
     def post(self, request):
-        refresh_token = get_platform_refresh_token_from_request(request)
+        from shared.auth import PLATFORM_REFRESH_COOKIE, request_has_csrf_guard
+
+        cookie_token = request.COOKIES.get(PLATFORM_REFRESH_COOKIE) or ""
+        body_token = str(request.data.get("refresh") or "").strip()
+        used_cookie = bool(cookie_token and not body_token)
+        if used_cookie and not request_has_csrf_guard(request):
+            return error_response(
+                message="CSRF guard header required for cookie refresh.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        refresh_token = body_token or cookie_token
         if not refresh_token:
             return error_response(
                 message="Refresh token is required.",
@@ -126,7 +136,8 @@ class PlatformTokenRefreshView(PublicAPIView):
                 error_code=str(ErrorCode.TOKEN_EXPIRED),
                 http_status=status.HTTP_401_UNAUTHORIZED,
             )
-        response = success_response(data=tokens, message="Token refreshed.")
+        payload = {"refreshed": True} if used_cookie else tokens
+        response = success_response(data=payload, message="Token refreshed.")
         set_platform_auth_cookies(
             response, access=tokens["access"], refresh=tokens["refresh"]
         )
@@ -137,8 +148,17 @@ class PlatformLogoutView(PublicAPIView):
     def post(self, request):
         from rest_framework_simplejwt.exceptions import TokenError
         from rest_framework_simplejwt.tokens import RefreshToken
+        from shared.auth import PLATFORM_REFRESH_COOKIE, request_has_csrf_guard
 
-        refresh_token = get_platform_refresh_token_from_request(request)
+        cookie_token = request.COOKIES.get(PLATFORM_REFRESH_COOKIE) or ""
+        body_token = str(request.data.get("refresh") or "").strip()
+        if cookie_token and not body_token and not request_has_csrf_guard(request):
+            return error_response(
+                message="CSRF guard header required for cookie logout.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        refresh_token = body_token or cookie_token
         if refresh_token:
             try:
                 RefreshToken(refresh_token).blacklist()
