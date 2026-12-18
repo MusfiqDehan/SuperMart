@@ -36,6 +36,12 @@ class Notification(BaseModel):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["recipient_user_id", "is_read", "-created_at"],
+                name="idx_notif_recip_read_dt",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"[{self.event_type}] {self.title}"
@@ -65,6 +71,12 @@ class PushSubscription(BaseModel):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["is_active", "actor_type", "actor_id"],
+                name="idx_push_active_actor",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.actor_type}:{self.actor_id} ({self.endpoint[:40]})"
