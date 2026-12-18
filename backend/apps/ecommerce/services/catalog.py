@@ -26,13 +26,39 @@ def published_products():
     )
 
 
-def serialize_product(product: Product, *, include_variants: bool = True) -> dict:
-    qty = (
-        StockLevel.objects.filter(product=product, location_type=StockLevel.LOCATION_BRANCH)
-        .aggregate(total=Sum("quantity"))
-        .get("total")
-        or Decimal("0")
+def bulk_branch_stock_map(products) -> dict:
+    """Bulk-aggregate branch StockLevel quantities for a collection of products."""
+    product_ids = [p.id for p in products]
+    if not product_ids:
+        return {}
+    rows = (
+        StockLevel.objects.filter(
+            product_id__in=product_ids,
+            location_type=StockLevel.LOCATION_BRANCH,
+        )
+        .values("product_id")
+        .annotate(total=Sum("quantity"))
     )
+    return {row["product_id"]: row["total"] or Decimal("0") for row in rows}
+
+
+def serialize_product(
+    product: Product,
+    *,
+    include_variants: bool = True,
+    stock_qty: Decimal | None = None,
+) -> dict:
+    if stock_qty is not None:
+        qty = stock_qty
+    else:
+        qty = (
+            StockLevel.objects.filter(
+                product=product, location_type=StockLevel.LOCATION_BRANCH
+            )
+            .aggregate(total=Sum("quantity"))
+            .get("total")
+            or Decimal("0")
+        )
     payload = {
         "id": str(product.id),
         "name": product.name,
@@ -95,6 +121,7 @@ def catalog_home_payload() -> dict:
         .select_related("product")
         .order_by("-created_at")[:6]
     )
+    stock_map = bulk_branch_stock_map(list(featured) + list(products[:12]))
     return {
         "currency": _pos_currency(),
         "announcement": settings_row.announcement,
@@ -105,8 +132,18 @@ def catalog_home_payload() -> dict:
         "section_visibility": visibility,
         "section_order": order,
         "categories": [serialize_category(c) for c in categories],
-        "featured_products": [serialize_product(p, include_variants=False) for p in featured],
-        "new_products": [serialize_product(p, include_variants=False) for p in products[:12]],
+        "featured_products": [
+            serialize_product(
+                p, include_variants=False, stock_qty=stock_map.get(p.id, Decimal("0"))
+            )
+            for p in featured
+        ],
+        "new_products": [
+            serialize_product(
+                p, include_variants=False, stock_qty=stock_map.get(p.id, Decimal("0"))
+            )
+            for p in products[:12]
+        ],
         "reviews": [
             {
                 "id": str(review.id),
