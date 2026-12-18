@@ -118,12 +118,21 @@ class MobileAwareTenantMainMiddleware(TenantMainMiddleware):
     def _hint_schema(self, request):
         return self._schema_from_token(request) or self._schema_from_header(request)
 
+    def get_tenant(self, domain_model, hostname):
+        domain = (
+            domain_model.objects.select_related("tenant")
+            .exclude(is_custom=True, is_verified=False)
+            .get(domain=hostname)
+        )
+        return domain.tenant
+
     def _domain_for_schema(self, schema: str) -> str | None:
         return get_cached_value(
             domain_schema_key(schema),
             DOMAIN_TTL,
             lambda: (
                 Domain.objects.filter(tenant__schema_name=schema)
+                .exclude(is_custom=True, is_verified=False)
                 .order_by("-is_primary", "id")
                 .values_list("domain", flat=True)
                 .first()
