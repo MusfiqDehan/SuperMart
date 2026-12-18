@@ -32,6 +32,9 @@ class Attendance(BaseModel):
     class Meta:
         unique_together = [("employee", "date")]
         ordering = ["-date"]
+        indexes = [
+            models.Index(fields=["date", "status"], name="idx_hrm_att_date_status"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.employee} - {self.date} ({self.status})"
