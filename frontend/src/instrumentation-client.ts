@@ -28,7 +28,13 @@ if (dsn) {
       scrubbed.tags = tags;
       return scrubbed as unknown as Sentry.ErrorEvent;
     },
+    beforeSendTransaction(event) {
+      const scrubbed = scrubSentryEvent(event as unknown as Record<string, unknown>);
+      return scrubbed as unknown as typeof event;
+    },
   });
 }
 
-export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
+export const onRouterTransitionStart = dsn
+  ? Sentry.captureRouterTransitionStart
+  : undefined;
