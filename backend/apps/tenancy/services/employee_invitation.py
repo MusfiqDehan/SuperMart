@@ -94,6 +94,8 @@ class TenantInvitationService:
         with schema_context(tenant.schema_name):
             if not Role.objects.filter(slug=role_slug).exists():
                 raise ValueError("Invalid tenant role.")
+            branch_obj = None
+            warehouse_obj = None
             if branch_id is not None:
                 from apps.branch.models import Branch
 
@@ -101,8 +103,28 @@ class TenantInvitationService:
                     branch_uuid = UUID(str(branch_id))
                 except (TypeError, ValueError) as exc:
                     raise ValueError("Invalid branch_id.") from exc
-                if not Branch.objects.filter(pk=branch_uuid).exists():
+                branch_obj = Branch.objects.filter(pk=branch_uuid).first()
+                if branch_obj is None:
                     raise ValueError("Branch not found.")
+            if warehouse_id is not None:
+                from apps.inventory.models import Warehouse
+
+                try:
+                    warehouse_uuid = UUID(str(warehouse_id))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("Invalid warehouse_id.") from exc
+                warehouse_obj = Warehouse.objects.filter(pk=warehouse_uuid).first()
+                if warehouse_obj is None:
+                    raise ValueError("Warehouse not found.")
+            if not is_tenant_admin_user(inviter):
+                from shared.tenancy.helpers import assert_actor_can_assign_scope
+
+                try:
+                    assert_actor_can_assign_scope(
+                        inviter, branch=branch_obj, warehouse=warehouse_obj
+                    )
+                except Exception as exc:
+                    raise PermissionError(str(exc)) from exc
             if warehouse_id is not None:
                 from apps.inventory.models import Warehouse
 
@@ -271,6 +293,8 @@ class TenantInvitationService:
                 tenant = invitation.tenant
                 if tenant is None:
                     raise ValueError("Tenant context not found.")
+                if not tenant.allows_user_entry():
+                    raise PermissionError("This workspace is currently suspended or inactive.")
                 metadata = invitation.metadata or {}
             role_slug = metadata.get("role_slug")
             if not role_slug:
