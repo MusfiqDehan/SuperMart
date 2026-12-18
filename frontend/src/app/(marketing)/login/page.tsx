@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowRight } from "lucide-react";
 import { SuperMartMark } from "@/components/brand/supermart-logo";
+import { sanitizeStorefrontHref } from "@/lib/security/sanitize-url";
 import { authApi } from "@/lib/api/modules/auth.api";
 import { ApiError } from "@/lib/api/errors";
 import { Button } from "@/components/ui/button";
@@ -41,7 +42,7 @@ export default function ApexLoginPage() {
         return;
       }
       if (res.redirect_url) {
-        window.location.href = res.redirect_url;
+        window.location.href = sanitizeStorefrontHref(res.redirect_url, "/dashboard");
         return;
       }
       router.push("/dashboard");
