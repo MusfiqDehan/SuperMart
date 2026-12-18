@@ -191,6 +191,12 @@ class MetaSocialPost(BaseModel):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["status", "scheduled_for"],
+                name="idx_meta_post_status_sched",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.channel}:{self.status}:{self.id}"
@@ -310,6 +316,12 @@ class MetaMessage(BaseModel):
 
     class Meta:
         ordering = ["sent_at", "created_at"]
+        indexes = [
+            models.Index(
+                fields=["thread", "sent_at"],
+                name="idx_meta_msg_thread_sent",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.direction}:{self.text[:30]}"
