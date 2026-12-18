@@ -21,6 +21,7 @@ import {
   ThumbsUp,
   Trash2,
 } from "lucide-react";
+import { sanitizeExternalUrl } from "@/lib/security/sanitize-url";
 import type {
   FacebookLivePreview,
   InstagramLivePreview,
@@ -722,9 +723,9 @@ export function WhatsAppLivePreviewCard({ preview }: { preview: WhatsAppLivePrev
             ) : null}
           </div>
 
-          {profile.wa_me_url ? (
+          {sanitizeExternalUrl(profile.wa_me_url) ? (
             <a
-              href={profile.wa_me_url}
+              href={sanitizeExternalUrl(profile.wa_me_url) || "#"}
               target="_blank"
               rel="noopener noreferrer"
               className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1ebe5d]"
