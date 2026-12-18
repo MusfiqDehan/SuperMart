@@ -458,7 +458,13 @@ def _request_action(view, request, pk, action):
     },
 )
 class StockRequestListCreateView(BranchScopedInventoryView):
-    queryset = StockRequest.objects.prefetch_related("lines").order_by("-created_at")
+    queryset = (
+        StockRequest.objects.select_related(
+            "requested_by", "approved_by", "fulfilled_by", "fulfilled_transfer"
+        )
+        .prefetch_related("lines")
+        .order_by("-created_at")
+    )
     serializer_class = StockRequestSerializer
     branch_field = "requesting_branch_id"
 
@@ -468,7 +474,11 @@ class StockRequestListCreateView(BranchScopedInventoryView):
             # would hide exactly the requests it exists to fulfil. Scope by the
             # source warehouse instead.
             return apply_warehouse_scope(
-                StockRequest.objects.prefetch_related("lines").order_by("-created_at"),
+                StockRequest.objects.select_related(
+                    "requested_by", "approved_by", "fulfilled_by", "fulfilled_transfer"
+                )
+                .prefetch_related("lines")
+                .order_by("-created_at"),
                 self.request.user,
                 warehouse_field="source_warehouse_id",
             )
@@ -491,7 +501,9 @@ class StockRequestListCreateView(BranchScopedInventoryView):
     },
 )
 class StockRequestDetailView(BranchScopedDetailView):
-    queryset = StockRequest.objects.prefetch_related("lines")
+    queryset = StockRequest.objects.select_related(
+        "requested_by", "approved_by", "fulfilled_by", "fulfilled_transfer"
+    ).prefetch_related("lines")
     serializer_class = StockRequestSerializer
     branch_field = "requesting_branch_id"
 
