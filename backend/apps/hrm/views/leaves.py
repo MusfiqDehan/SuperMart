@@ -56,26 +56,54 @@ def _calculate_leave_days(leave: Leave) -> Decimal:
 
 
 def _approve_leave(view, request, pk):
-    leave = view.get_object()
-    if leave.status != Leave.STATUS_APPLIED:
-        return error_response(
-            message="Only applied leaves can be approved.",
-            error_code="INVALID_STATUS",
-            http_status=status.HTTP_400_BAD_REQUEST,
-        )
+    from shared.tenancy.helpers import is_tenant_admin_user
+
+    target = view.get_object()
     approver = Employee.objects.filter(user=request.user).first()
-    days = _calculate_leave_days(leave)
     with transaction.atomic():
-        leave.status = Leave.STATUS_APPROVED
-        leave.approved_by = approver
-        leave.save(update_fields=["status", "approved_by", "updated_at"])
-        balance, _ = LeaveBalance.objects.get_or_create(
+        leave = (
+            Leave.objects.select_for_update()
+            .select_related("employee", "leave_type")
+            .get(pk=target.pk)
+        )
+        if leave.status != Leave.STATUS_APPLIED:
+            return error_response(
+                message="Only applied leaves can be approved.",
+                error_code="INVALID_STATUS",
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        if (
+            leave.employee.user_id
+            and leave.employee.user_id == request.user.id
+            and not is_tenant_admin_user(request.user)
+        ):
+            return error_response(
+                message="You cannot approve your own leave request.",
+                error_code="PERMISSION_DENIED",
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        days = _calculate_leave_days(leave)
+        balance, _ = LeaveBalance.objects.select_for_update().get_or_create(
             employee=leave.employee,
             leave_type=leave.leave_type,
             year=leave.from_date.year,
-            defaults={"allocated_days": leave.leave_type.max_days_per_year or 0, "used_days": 0},
+            defaults={
+                "allocated_days": leave.leave_type.max_days_per_year or 0,
+                "used_days": 0,
+            },
         )
-        balance.used_days = (balance.used_days or Decimal("0")) + days
+        allocated = balance.allocated_days or Decimal("0")
+        used = balance.used_days or Decimal("0")
+        if allocated > 0 and used + days > allocated:
+            return error_response(
+                message="Insufficient leave balance remaining.",
+                error_code="INSUFFICIENT_BALANCE",
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        leave.status = Leave.STATUS_APPROVED
+        leave.approved_by = approver
+        leave.save(update_fields=["status", "approved_by", "updated_at"])
+        balance.used_days = used + days
         balance.save(update_fields=["used_days", "updated_at"])
     return success_response(
         data=LeaveSerializer(leave).data,
@@ -84,17 +112,19 @@ def _approve_leave(view, request, pk):
 
 
 def _reject_leave(view, request, pk):
-    leave = view.get_object()
-    if leave.status != Leave.STATUS_APPLIED:
-        return error_response(
-            message="Only applied leaves can be rejected.",
-            error_code="INVALID_STATUS",
-            http_status=status.HTTP_400_BAD_REQUEST,
-        )
-    reason = request.data.get("rejection_reason", "")
-    leave.status = Leave.STATUS_REJECTED
-    leave.rejection_reason = reason
-    leave.save(update_fields=["status", "rejection_reason", "updated_at"])
+    target = view.get_object()
+    with transaction.atomic():
+        leave = Leave.objects.select_for_update().get(pk=target.pk)
+        if leave.status != Leave.STATUS_APPLIED:
+            return error_response(
+                message="Only applied leaves can be rejected.",
+                error_code="INVALID_STATUS",
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        reason = request.data.get("rejection_reason", "")
+        leave.status = Leave.STATUS_REJECTED
+        leave.rejection_reason = reason
+        leave.save(update_fields=["status", "rejection_reason", "updated_at"])
     return success_response(
         data=LeaveSerializer(leave).data,
         message="Leave rejected.",
@@ -102,24 +132,33 @@ def _reject_leave(view, request, pk):
 
 
 def _cancel_leave(view, request, pk):
-    leave = view.get_object()
-    if leave.status not in (Leave.STATUS_APPLIED, Leave.STATUS_APPROVED):
-        return error_response(
-            message="This leave cannot be cancelled.",
-            error_code="INVALID_STATUS",
-            http_status=status.HTTP_400_BAD_REQUEST,
-        )
-    was_approved = leave.status == Leave.STATUS_APPROVED
-    days = _calculate_leave_days(leave) if was_approved else Decimal("0")
+    target = view.get_object()
     with transaction.atomic():
+        leave = (
+            Leave.objects.select_for_update()
+            .select_related("employee", "leave_type")
+            .get(pk=target.pk)
+        )
+        if leave.status not in (Leave.STATUS_APPLIED, Leave.STATUS_APPROVED):
+            return error_response(
+                message="This leave cannot be cancelled.",
+                error_code="INVALID_STATUS",
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        was_approved = leave.status == Leave.STATUS_APPROVED
+        days = _calculate_leave_days(leave) if was_approved else Decimal("0")
         leave.status = Leave.STATUS_CANCELLED
         leave.save(update_fields=["status", "updated_at"])
         if was_approved:
-            balance = LeaveBalance.objects.filter(
-                employee=leave.employee,
-                leave_type=leave.leave_type,
-                year=leave.from_date.year,
-            ).first()
+            balance = (
+                LeaveBalance.objects.select_for_update()
+                .filter(
+                    employee=leave.employee,
+                    leave_type=leave.leave_type,
+                    year=leave.from_date.year,
+                )
+                .first()
+            )
             if balance is not None:
                 balance.used_days = max(
                     Decimal("0"), (balance.used_days or Decimal("0")) - days
