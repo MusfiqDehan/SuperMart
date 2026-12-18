@@ -43,20 +43,29 @@ class TenantListSerializer(serializers.ModelSerializer):
             "admin_email",
             "logo_url",
         ]
+        read_only_fields = fields
 
     def get_domains(self, obj):
-        return list(obj.domains.values_list("domain", flat=True))
+        # Honors prefetch_related("domains") instead of issuing N+1 values_list queries.
+        return [d.domain for d in obj.domains.all()]
 
     def get_admins(self, obj):
         if obj.schema_name == get_public_schema_name():
             return []
+        admins_cache = getattr(self, "_admins_cache", None)
+        if admins_cache is None:
+            admins_cache = {}
+            self._admins_cache = admins_cache
+        key = str(obj.id)
+        if key in admins_cache:
+            return admins_cache[key]
         try:
             with schema_context(obj.schema_name):
                 admin_ids = UserRole.objects.filter(role__slug="admin").values_list(
                     "user_id", flat=True
                 )
                 admins = User.objects.filter(id__in=admin_ids).order_by("email", "id")
-                return [
+                result = [
                     {
                         "id": str(u.id),
                         "email": u.email,
@@ -66,17 +75,13 @@ class TenantListSerializer(serializers.ModelSerializer):
                     for u in admins
                 ]
         except DatabaseError:
-            return []
+            result = []
+        admins_cache[key] = result
+        return result
 
     def _get_primary_admin(self, obj):
-        cached = getattr(self, "_admin_cache", None)
-        if cached is None:
-            self._admin_cache = {}
-        key = str(obj.id)
-        if key not in self._admin_cache:
-            admins = self.get_admins(obj)
-            self._admin_cache[key] = admins[0] if admins else None
-        return self._admin_cache.get(key)
+        admins = self.get_admins(obj)
+        return admins[0] if admins else None
 
     def get_admin_name(self, obj):
         admin = self._get_primary_admin(obj)
