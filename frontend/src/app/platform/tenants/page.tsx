@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { DataTableColumnDef as ColumnDef } from "@/components/dashboard/data-table";
 import { toast } from "sonner";
 import { ExternalLink, Lock, Pause, Play, Plus, Unlock } from "lucide-react";
 import { platformApi, type PlatformTenantRecord } from "@/lib/api/modules/platform.api";
