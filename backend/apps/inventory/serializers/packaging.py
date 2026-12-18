@@ -84,7 +84,7 @@ class ScanProfileSerializer(serializers.ModelSerializer):
 class LabelBatchItemSerializer(serializers.Serializer):
     entity_type = serializers.ChoiceField(choices=["product", "variant", "package"])
     entity_id = serializers.UUIDField()
-    quantity = serializers.IntegerField(min_value=1, default=1)
+    quantity = serializers.IntegerField(min_value=1, max_value=500, default=1)
 
 
 class LabelSizeSerializer(serializers.Serializer):
@@ -139,8 +139,17 @@ class LabelBatchRequestSerializer(_LabelRequestMixin, serializers.Serializer):
         child=serializers.BooleanField(),
         required=False,
     )
-    items = LabelBatchItemSerializer(many=True)
+    items = LabelBatchItemSerializer(many=True, min_length=1, max_length=100)
     format = serializers.ChoiceField(choices=["png"], default="png")
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        total_labels = sum(int(item.get("quantity", 1)) for item in attrs.get("items", []))
+        if total_labels > 1000:
+            raise serializers.ValidationError(
+                "Total label quantity in a single batch cannot exceed 1000."
+            )
+        return attrs
 
 
 class LabelPreviewRequestSerializer(_LabelRequestMixin, serializers.Serializer):
