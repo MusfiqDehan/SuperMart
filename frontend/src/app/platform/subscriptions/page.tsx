@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { DataTableColumnDef as ColumnDef } from "@/components/dashboard/data-table";
 import { toast } from "sonner";
 import { platformApi } from "@/lib/api/modules/platform.api";
 import { queryKeys } from "@/lib/api/query-keys";
