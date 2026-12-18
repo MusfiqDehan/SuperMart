@@ -108,11 +108,18 @@ class TenantSubscriptionInvoice(BaseModel):
     period_start = models.DateTimeField(null=True, blank=True)
     period_end = models.DateTimeField(null=True, blank=True)
     gateway_slug = models.CharField(max_length=50, blank=True, default="")
+    val_id = models.CharField(
+        max_length=128, null=True, blank=True, unique=True, db_index=True
+    )
     gateway_response = models.JSONField(default=dict, blank=True)
     validated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["tenant", "status"], name="billing_inv_tenant_status_idx"),
+            models.Index(fields=["tenant", "-created_at"], name="billing_inv_tenant_created_idx"),
+        ]
 
     def delete(self, using=None, keep_parents=False):
         super().hard_delete(using=using, keep_parents=keep_parents)
