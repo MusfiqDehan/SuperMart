@@ -17,7 +17,6 @@ from django.db import connection
 from django.utils import timezone
 from django_tenants.utils import get_public_schema_name
 
-from shared.cache.helpers import TIMEZONE_TTL, get_cached_value, timezone_key
 
 logger = logging.getLogger(__name__)
 
@@ -57,11 +56,10 @@ class TimezoneMiddleware:
         if not schema_name or schema_name == get_public_schema_name():
             return self._platform_default()
 
-        return get_cached_value(
-            timezone_key(schema_name),
-            TIMEZONE_TTL,
-            lambda: self._compute_timezone(tenant),
-        )
+        tz_name = getattr(tenant, "timezone", None)
+        if tz_name:
+            return tz_name
+        return self._platform_default()
 
     def _compute_timezone(self, tenant) -> str:
         tz_name = getattr(tenant, "timezone", None)
