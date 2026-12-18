@@ -9,7 +9,6 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.billing.models import (
-    PaymentGateway,
     TenantProductSubscription,
     TenantSubscriptionInvoice,
 )
@@ -23,7 +22,6 @@ from apps.billing.serializers.subscription import (
     TenantProductSubscriptionSerializer,
 )
 from apps.billing.services.limits_sync import compute_effective_limits
-from apps.billing.services.base import build_callback_urls
 from apps.billing.services.factory import get_gateway
 from apps.billing.services.subscription_billing import (
     activate_tenant_subscription,
@@ -231,6 +229,11 @@ class _SubscriptionCallbackView(APIView):
         status_text = str(result.get("status", "")).upper()
         if status_text not in {"VALID", "VALIDATED"}:
             return None, "Payment could not be validated with the gateway."
+        validated_tran_id = str(result.get("tran_id", "")).strip()
+        if validated_tran_id and validated_tran_id != invoice.tran_id:
+            return None, "Validated transaction ID does not match the invoice."
+        if not validated_tran_id:
+            return None, "Gateway validation did not return a matching tran_id."
         try:
             paid_amount = Decimal(str(result.get("amount", "")))
         except (InvalidOperation, TypeError):
@@ -251,8 +254,14 @@ class _SubscriptionCallbackView(APIView):
                 http_status=status.HTTP_400_BAD_REQUEST,
             )
 
-        with schema_context(get_public_schema_name()):
-            invoice = TenantSubscriptionInvoice.objects.filter(tran_id=tran_id).first()
+        from django.db import transaction
+
+        with schema_context(get_public_schema_name()), transaction.atomic():
+            invoice = (
+                TenantSubscriptionInvoice.objects.select_for_update()
+                .filter(tran_id=tran_id)
+                .first()
+            )
             if invoice is None:
                 return error_response(
                     message="Invoice not found.",
@@ -266,12 +275,23 @@ class _SubscriptionCallbackView(APIView):
                 )
 
             validation_result = None
+            val_id = ""
             if self.final_status == TenantSubscriptionInvoice.STATUS_SUCCESS:
                 val_id = self._get_param(request, "val_id")
                 if not val_id:
                     return error_response(
                         message="val_id is required for successful payments.",
                         error_code=str(ErrorCode.VALIDATION_ERROR),
+                        http_status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if (
+                    TenantSubscriptionInvoice.objects.filter(val_id=val_id)
+                    .exclude(pk=invoice.pk)
+                    .exists()
+                ):
+                    return error_response(
+                        message="Payment validation ID has already been redeemed.",
+                        error_code=str(ErrorCode.PAYMENT_FAILED),
                         http_status=status.HTTP_400_BAD_REQUEST,
                     )
                 validation_result, validation_error = self._validate_with_gateway(
@@ -286,15 +306,17 @@ class _SubscriptionCallbackView(APIView):
 
             invoice.status = self.final_status
             if validation_result is not None:
+                invoice.val_id = val_id
                 invoice.validated_at = timezone.now()
                 invoice.gateway_response = {
                     **(invoice.gateway_response or {}),
-                    "val_id": self._get_param(request, "val_id"),
+                    "val_id": val_id,
                     "validation": validation_result,
                 }
                 invoice.save(
                     update_fields=[
                         "status",
+                        "val_id",
                         "validated_at",
                         "gateway_response",
                         "updated_at",
