@@ -18,8 +18,16 @@ def tenant_group_name(schema_name: str) -> str:
     return f"supermart_tenant_{schema_name}"
 
 
+def tenant_user_group_name(schema_name: str, user_id: Any) -> str:
+    return f"supermart_tenant_{schema_name}_user_{user_id}"
+
+
 def platform_group_name() -> str:
     return "supermart_platform"
+
+
+def platform_user_group_name(user_id: Any) -> str:
+    return f"supermart_platform_user_{user_id}"
 
 
 def broadcast_ws_event(group: str, event_type: str, data: dict[str, Any]) -> None:
@@ -67,11 +75,15 @@ def emit_notification(
 
         record_stock_alert()
     schema_name = getattr(connection, "schema_name", get_public_schema_name())
-    group = (
-        platform_group_name()
-        if schema_name == get_public_schema_name()
-        else tenant_group_name(schema_name)
-    )
+    is_public = schema_name == get_public_schema_name()
+    if recipient_user_id is not None:
+        group = (
+            platform_user_group_name(recipient_user_id)
+            if is_public
+            else tenant_user_group_name(schema_name, recipient_user_id)
+        )
+    else:
+        group = platform_group_name() if is_public else tenant_group_name(schema_name)
     event_data = {
         "id": str(note.id),
         "event_type": note.event_type,
