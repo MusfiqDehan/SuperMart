@@ -97,10 +97,24 @@ def infer_asset_type(mime_type: str) -> str:
     return _MIME_TYPE_MAP.get(normalized, "other")
 
 
+_SAFE_IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
+_SAFE_GENERAL_EXTENSIONS = _SAFE_IMAGE_EXTENSIONS | frozenset(
+    {".pdf", ".csv", ".txt", ".mp4", ".webm", ".mp3", ".wav", ".ogg", ".zip"}
+)
+
+
 def asset_upload_to(instance: "Asset", filename: str) -> str:
-    """Build a deterministic storage path for an asset file."""
-    ext = Path(filename).suffix.lower()
-    return f"assets/{instance.asset_type}/{instance.id}{ext}"
+    """Build a tenant-namespaced deterministic storage path with a safe extension."""
+    from django.db import connection
+
+    schema = getattr(connection, "schema_name", "") or "public"
+    safe_schema = "".join(ch for ch in schema if ch.isalnum() or ch in ("_", "-")) or "public"
+    raw_ext = Path(filename).suffix.lower()
+    if instance.asset_type == AssetType.IMAGE:
+        ext = raw_ext if raw_ext in _SAFE_IMAGE_EXTENSIONS else ".bin"
+    else:
+        ext = raw_ext if raw_ext in _SAFE_GENERAL_EXTENSIONS else ".bin"
+    return f"assets/{safe_schema}/{instance.asset_type}/{instance.id}{ext}"
 
 
 class Asset(BaseModel):
