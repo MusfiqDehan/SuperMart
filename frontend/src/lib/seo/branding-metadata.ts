@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { cache } from "react";
 import sharp from "sharp";
 import { classifyHost, getRootDomain } from "@/lib/tenant/host";
 import {
@@ -12,6 +13,17 @@ import { isValidThemeKey, type ThemeKey } from "@/themes/schema";
 const INTERNAL_API_URL = (
   process.env.INTERNAL_API_URL || "http://localhost:8002"
 ).replace(/\/+$/, "");
+const INTERNAL_API_ORIGIN = new URL(INTERNAL_API_URL).origin;
+const SAFE_HOST_RE = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
+const MAX_ASSET_BYTES = 5 * 1024 * 1024; // 5 MiB
+export const SHARP_MAX_INPUT_PIXELS = 25_000_000;
+const BRANDING_CACHE_TTL_MS = 30_000;
+const BRANDING_CACHE_MAX_ENTRIES = 200;
+
+const brandingLruCache = new Map<
+  string,
+  { expiresAt: number; value: HostBrandingInfo }
+>();
 
 export interface HostBrandingInfo {
   scope: "platform" | "tenant";
@@ -86,26 +98,35 @@ export function buildOpaqueSuperMartMarkSvg(
 }
 
 export function resolveRequestHost(hdrs: Headers): string {
-  return (
-    hdrs.get("x-supermart-host") ||
-    hdrs.get("x-forwarded-host") ||
-    hdrs.get("host") ||
-    getRootDomain() ||
-    "localhost"
-  )
-    .trim()
-    .toLowerCase();
+  const candidates = [
+    hdrs.get("x-forwarded-host")?.split(",")[0],
+    hdrs.get("host"),
+    getRootDomain(),
+    "localhost",
+  ];
+  for (const candidate of candidates) {
+    const cleaned = (candidate || "").trim().toLowerCase();
+    if (cleaned && SAFE_HOST_RE.test(cleaned)) {
+      return cleaned;
+    }
+  }
+  return "localhost";
 }
 
 export function buildRequestOrigin(hdrs: Headers): string {
   const rawHost = resolveRequestHost(hdrs);
-  const protoHeader = hdrs.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const protoHeader = hdrs.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
   const isLocal =
     rawHost.startsWith("localhost") ||
     rawHost.endsWith(".localhost") ||
     rawHost.includes(".localhost:") ||
     rawHost.startsWith("127.0.0.1");
-  const scheme = protoHeader || (isLocal ? "http" : "https");
+  const scheme =
+    protoHeader === "http" || protoHeader === "https"
+      ? protoHeader
+      : isLocal
+        ? "http"
+        : "https";
   return `${scheme}://${rawHost}`;
 }
 
@@ -129,7 +150,7 @@ function extractAssetUrl(raw: unknown): string | null {
   return null;
 }
 
-export async function fetchHostBranding(
+async function fetchHostBrandingUncached(
   rawHost: string,
   forceScope?: "platform" | "tenant"
 ): Promise<HostBrandingInfo> {
@@ -137,6 +158,12 @@ export async function fetchHostBranding(
   const classification = classifyHost(rawHost);
   const effectiveScope: "platform" | "tenant" =
     forceScope ?? (classification.kind === "tenant" ? "tenant" : "platform");
+
+  const cacheKey = `${effectiveScope}:${hostNoPort}`;
+  const cached = brandingLruCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
 
   if (effectiveScope === "platform") {
     let primaryColor = DEFAULT_BRAND_PRIMARY;
@@ -148,6 +175,7 @@ export async function fetchHostBranding(
       const res = await fetch(`${INTERNAL_API_URL}/api/v1/tenancy/public/branding/`, {
         headers: { Accept: "application/json", Host: hostNoPort },
         cache: "no-store",
+        signal: AbortSignal.timeout(5_000),
       });
       if (res.ok) {
         const json = (await res.json().catch(() => null)) as {
@@ -173,7 +201,7 @@ export async function fetchHostBranding(
         ? "supermart.musfiqdehan.com"
         : hostNoPort;
 
-    return {
+    const platformInfo: HostBrandingInfo = {
       scope: "platform",
       name: "SuperMart",
       tagline: "Multi-Tenant Retail, POS & Storefront Cloud",
@@ -187,6 +215,15 @@ export async function fetchHostBranding(
       pwaInstallable: true,
       version: buildVersionHash([primaryColor, secondaryColor, faviconUrl, socialCoverUrl]),
     };
+    if (brandingLruCache.size >= BRANDING_CACHE_MAX_ENTRIES) {
+      const oldestKey = brandingLruCache.keys().next().value;
+      if (oldestKey) brandingLruCache.delete(oldestKey);
+    }
+    brandingLruCache.set(cacheKey, {
+      expiresAt: Date.now() + BRANDING_CACHE_TTL_MS,
+      value: platformInfo,
+    });
+    return platformInfo;
   }
 
   // Tenant scope: fetch public/resolve + storefront config in parallel
@@ -207,11 +244,13 @@ export async function fetchHostBranding(
         {
           headers: { Accept: "application/json", Host: hostNoPort },
           cache: "no-store",
+          signal: AbortSignal.timeout(5_000),
         }
       ).catch(() => null),
       fetch(`${INTERNAL_API_URL}/api/v1/ecommerce/storefront/config/`, {
         headers: { Accept: "application/json", Host: hostNoPort },
         cache: "no-store",
+        signal: AbortSignal.timeout(5_000),
       }).catch(() => null),
     ]);
 
@@ -260,7 +299,7 @@ export async function fetchHostBranding(
     // Graceful fallback
   }
 
-  return {
+  const tenantInfo: HostBrandingInfo = {
     scope: "tenant",
     name,
     tagline,
@@ -282,29 +321,88 @@ export async function fetchHostBranding(
       String(pwaInstallable),
     ]),
   };
+  if (brandingLruCache.size >= BRANDING_CACHE_MAX_ENTRIES) {
+    const oldestKey = brandingLruCache.keys().next().value;
+    if (oldestKey) brandingLruCache.delete(oldestKey);
+  }
+  brandingLruCache.set(cacheKey, {
+    expiresAt: Date.now() + BRANDING_CACHE_TTL_MS,
+    value: tenantInfo,
+  });
+  return tenantInfo;
 }
+
+export const fetchHostBranding = cache(fetchHostBrandingUncached);
 
 export async function fetchInternalAssetBuffer(
   assetUrl: string,
   host: string
 ): Promise<Buffer | null> {
   if (!assetUrl) return null;
-  let targetUrl = assetUrl;
-  if (assetUrl.startsWith("/api/media/")) {
-    targetUrl = `${INTERNAL_API_URL}/media/${assetUrl.slice("/api/media/".length)}`;
-  } else if (assetUrl.startsWith("/media/")) {
-    targetUrl = `${INTERNAL_API_URL}${assetUrl}`;
-  } else if (assetUrl.startsWith("/")) {
-    targetUrl = `${INTERNAL_API_URL}${assetUrl}`;
+  const trimmed = assetUrl.trim();
+  // Restrict server-side asset fetches strictly to internal /media/ paths
+  // (preventing SSRF against internal services or arbitrary remote origins).
+  let relativeMediaPath: string | null = null;
+  if (trimmed.startsWith("/api/media/")) {
+    relativeMediaPath = `/media/${trimmed.slice("/api/media/".length)}`;
+  } else if (trimmed.startsWith("/media/")) {
+    relativeMediaPath = trimmed;
+  } else {
+    return null;
   }
+
+  let targetUrlObj: URL;
   try {
-    const res = await fetch(targetUrl, {
-      headers: { Host: host.split(":")[0] || "localhost" },
+    targetUrlObj = new URL(relativeMediaPath, INTERNAL_API_URL);
+  } catch {
+    return null;
+  }
+  if (
+    targetUrlObj.origin !== INTERNAL_API_ORIGIN ||
+    !targetUrlObj.pathname.startsWith("/media/") ||
+    relativeMediaPath.includes("..") ||
+    relativeMediaPath.includes("\\")
+  ) {
+    return null;
+  }
+
+  const safeHost = (host.split(",")[0]?.trim().split(":")[0] || "localhost").toLowerCase();
+  try {
+    const res = await fetch(targetUrlObj.toString(), {
+      headers: { Host: SAFE_HOST_RE.test(safeHost) ? safeHost : "localhost" },
       cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(5_000),
     });
     if (!res.ok) return null;
-    const arr = await res.arrayBuffer();
-    return Buffer.from(arr);
+    const ct = (res.headers.get("content-type") || "").split(";")[0]?.trim().toLowerCase() || "";
+    if (ct && !ct.startsWith("image/")) {
+      return null;
+    }
+    const contentLen = Number(res.headers.get("content-length") || "0");
+    if (Number.isFinite(contentLen) && contentLen > MAX_ASSET_BYTES) {
+      return null;
+    }
+    if (!res.body) {
+      const arr = await res.arrayBuffer();
+      return arr.byteLength <= MAX_ASSET_BYTES ? Buffer.from(arr) : null;
+    }
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > MAX_ASSET_BYTES) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(value);
+      }
+    }
+    return Buffer.concat(chunks, total);
   } catch {
     return null;
   }
@@ -315,7 +413,7 @@ export async function bufferToPngDataUrl(
   opts: { width?: number; height?: number; fit?: "contain" | "cover" } = {}
 ): Promise<string | null> {
   try {
-    let pipeline = sharp(buf);
+    let pipeline = sharp(buf, { limitInputPixels: SHARP_MAX_INPUT_PIXELS });
     if (opts.width || opts.height) {
       pipeline = pipeline.resize(opts.width, opts.height, {
         fit: opts.fit ?? "contain",
