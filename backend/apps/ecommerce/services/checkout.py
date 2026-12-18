@@ -41,17 +41,26 @@ def _unit_price(product: Product, variant: ProductVariant | None, package: Produ
     return base
 
 
-def _resolve_coupon_discount(coupon_code: str, subtotal: Decimal) -> tuple[Decimal, str]:
+def _resolve_coupon_discount(
+    coupon_code: str,
+    subtotal: Decimal,
+    *,
+    branch_id=None,
+    lock: bool = False,
+    consume: bool = False,
+) -> tuple[Decimal, str]:
     code = (coupon_code or "").strip()
     if not code:
         return Decimal("0.00"), ""
+    from django.db.models import F
     from apps.inventory.models import Coupon
 
-    coupon = (
-        Coupon.objects.select_related("promotion")
-        .filter(code__iexact=code, is_active=True)
-        .first()
+    qs = Coupon.objects.select_related("promotion").filter(
+        code__iexact=code, is_active=True
     )
+    if lock:
+        qs = qs.select_for_update()
+    coupon = qs.first()
     if coupon is None:
         raise DomainAPIException(
             error_code=ErrorCode.VALIDATION_ERROR,
@@ -72,6 +81,16 @@ def _resolve_coupon_discount(coupon_code: str, subtotal: Decimal) -> tuple[Decim
             user_message="Coupon promotion is no longer active.",
             status_code=400,
         )
+    if (
+        branch_id is not None
+        and promo.branch_id is not None
+        and str(promo.branch_id) != str(branch_id)
+    ):
+        raise DomainAPIException(
+            error_code=ErrorCode.VALIDATION_ERROR,
+            user_message="Coupon is not valid for this branch.",
+            status_code=400,
+        )
     if promo.valid_from and now < promo.valid_from:
         raise DomainAPIException(
             error_code=ErrorCode.VALIDATION_ERROR,
@@ -90,6 +109,8 @@ def _resolve_coupon_discount(coupon_code: str, subtotal: Decimal) -> tuple[Decim
         )
     else:
         disc = Decimal(promo.discount_value).quantize(Decimal("0.01"))
+    if consume:
+        Coupon.objects.filter(pk=coupon.pk).update(used_count=F("used_count") + 1)
     return min(subtotal, max(Decimal("0.00"), disc)), coupon.code
 
 
@@ -113,6 +134,7 @@ def quote_cart(
     branch: Branch,
     coupon_code: str = "",
     shipping_method_id=None,
+    lock_and_consume_coupon: bool = False,
 ) -> dict:
     settings_row = get_storefront_settings()
     tax_rate = _effective_tax_rate(branch) or Decimal("0")
@@ -138,7 +160,13 @@ def quote_cart(
                 "line_total": str(line_total),
             }
         )
-    discount_total, applied_code = _resolve_coupon_discount(coupon_code, subtotal)
+    discount_total, applied_code = _resolve_coupon_discount(
+        coupon_code,
+        subtotal,
+        branch_id=branch.id if branch is not None else None,
+        lock=lock_and_consume_coupon,
+        consume=lock_and_consume_coupon,
+    )
     taxable = max(Decimal("0.00"), subtotal - discount_total)
     tax_total = (taxable * tax_rate).quantize(Decimal("0.01")) if tax_rate else Decimal("0")
     delivery, shipping_name = _resolve_delivery_fee(
@@ -161,25 +189,50 @@ def quote_cart(
 
 def _lock_stock_levels(branch: Branch, items) -> dict:
     specs = []
+    product_ids = set()
     for item in items:
+        if item.variant_id and item.variant and item.variant.product_id != item.product_id:
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
+                user_message="Invalid product variant in cart.",
+            )
+        if item.product_package_id and item.product_package and item.product_package.product_id != item.product_id:
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
+                user_message="Invalid product package in cart.",
+            )
+        product_ids.add(item.product_id)
         specs.append((item.product_id, item.variant_id, item.product_package_id, item.quantity, item))
     levels = {}
+    # Scope row locks strictly to the cart's product_ids (never lock the whole branch).
     query = StockLevel.objects.select_for_update().filter(
-        location_type=StockLevel.LOCATION_BRANCH, branch=branch
+        location_type=StockLevel.LOCATION_BRANCH,
+        branch=branch,
+        product_id__in=product_ids,
     )
     for level in query.order_by("id"):
         key = (level.product_id, level.variant_id, level.product_package_id)
         levels[key] = level
     locked = {}
+    required_by_level: dict = {}
     for product_id, variant_id, package_id, qty, item in specs:
         key = (product_id, variant_id, package_id)
         level = levels.get(key)
         if level is None:
-            level = StockService.get_or_create_branch_stock(
-                branch=branch, product=item.product, variant=item.variant
-            )
+            if item.product_package is not None:
+                level = StockService.get_or_create_branch_package_stock(
+                    branch=branch, product_package=item.product_package
+                )
+            else:
+                level = StockService.get_or_create_branch_stock(
+                    branch=branch, product=item.product, variant=item.variant
+                )
             level = StockLevel.objects.select_for_update().get(pk=level.pk)
-        if level.quantity < qty:
+            levels[key] = level
+        required_by_level[level.pk] = required_by_level.get(level.pk, Decimal("0")) + qty
+        if level.quantity < required_by_level[level.pk]:
             raise DomainAPIException(
                 error_code=ErrorCode.INSUFFICIENT_STOCK,
                 status_code=400,
@@ -209,6 +262,21 @@ def place_order(
 ) -> tuple[EcommerceOrder, str]:
     existing = EcommerceOrder.objects.filter(idempotency_key=idempotency_key).first()
     if existing is not None:
+        owner_mismatch = False
+        if account is not None:
+            if existing.account_id != account.id:
+                owner_mismatch = True
+        else:
+            if existing.account_id is not None or (
+                email and existing.email and existing.email.lower() != email.strip().lower()
+            ):
+                owner_mismatch = True
+        if owner_mismatch:
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                user_message="Idempotency key belongs to a different checkout session.",
+                status_code=409,
+            )
         return existing, ""
 
     settings_row = get_storefront_settings()
@@ -301,6 +369,7 @@ def place_order(
         branch=branch,
         coupon_code=coupon_code,
         shipping_method_id=shipping_method_id,
+        lock_and_consume_coupon=True,
     )
     items = list(cart.items.select_related("product", "variant", "product_package"))
     locked = _lock_stock_levels(branch, items)
