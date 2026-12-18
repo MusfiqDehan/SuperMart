@@ -37,8 +37,24 @@ class PasswordChangeAwareJWTAuthentication(JWTAuthentication):
                     "issued. Please log in again.",
                     code="token_revoked_by_password_change",
                 )
+        active_schema = getattr(connection, "schema_name", None)
+        public_schema = get_public_schema_name()
         tenant_schema = validated_token.payload.get("tenant_schema")
-        if tenant_schema and tenant_schema != get_public_schema_name():
+        is_platform_token = bool(validated_token.payload.get("platform_user"))
+
+        if active_schema and active_schema != public_schema:
+            if is_platform_token:
+                raise AuthenticationFailed(
+                    "Platform tokens cannot authenticate on a tenant workspace.",
+                    code="invalid_token_scope",
+                )
+            if tenant_schema and tenant_schema != active_schema:
+                raise AuthenticationFailed(
+                    "Token does not match the requested tenant workspace.",
+                    code="tenant_mismatch",
+                )
+
+        if tenant_schema and tenant_schema != public_schema:
             tenant = getattr(connection, "tenant", None)
             if tenant is not None and hasattr(tenant, "allows_user_entry"):
                 if not tenant.allows_user_entry():
