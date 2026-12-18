@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { DataTableColumnDef as ColumnDef } from "@/components/dashboard/data-table";
 import { toast } from "sonner";
 import { Download, ExternalLink, ShieldCheck } from "lucide-react";
 import { ordersApi } from "@/lib/api/modules/orders.api";
@@ -20,11 +20,13 @@ import { TenantPermissionGate } from "@/components/dashboard/permission-gate";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { formatDateTime, formatMoney } from "@/lib/utils/format";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 
 export default function TenantOrdersPage() {
   const [channel, setChannel] = useState<"online" | "pos">("online");
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [fraudModalOpen, setFraudModalOpen] = useState(false);
   const [fraudPhone, setFraudPhone] = useState("");
   const steadfastFraudReady = useSteadFastFraudCheckReady();
@@ -33,14 +35,14 @@ export default function TenantOrdersPage() {
   const { data: onlineOrders, isLoading: onlineLoading, isFetching: onlineFetching } = useQuery({
     queryKey: queryKeys.ecommerce.adminOrders({
       status: statusFilter,
-      search,
+      search: debouncedSearch,
       cursor: pager.cursor,
       page_size: pager.pageSize,
     }),
     queryFn: () =>
       ordersApi.listOnlineOrders({
         status: statusFilter || undefined,
-        search: search || undefined,
+        search: debouncedSearch || undefined,
         cursor: pager.cursor,
         page_size: pager.pageSize,
       }),
@@ -50,13 +52,13 @@ export default function TenantOrdersPage() {
 
   const { data: posOrders, isLoading: posLoading, isFetching: posFetching } = useQuery({
     queryKey: queryKeys.pos.orders({
-      search,
+      search: debouncedSearch,
       cursor: pager.cursor,
       page_size: pager.pageSize,
     }),
     queryFn: () =>
       ordersApi.listPosOrders({
-        search: search || undefined,
+        search: debouncedSearch || undefined,
         cursor: pager.cursor,
         page_size: pager.pageSize,
       }),
