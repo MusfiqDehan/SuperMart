@@ -19,7 +19,6 @@ from django.db.utils import ProgrammingError
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from shared.auth import (
     clear_auth_cookies,
-    get_refresh_token_from_request,
     set_auth_cookies,
 )
 from shared.responses import error_response, success_response
@@ -181,11 +180,18 @@ class TokenRefreshView(PublicAPIView):
     throttle_scope = "tenant_auth_refresh"
 
     def post(self, request):
-        refresh_token = (
-            get_refresh_token_from_request(request)
-            or request.data.get("refresh")
-            or ""
-        )
+        from shared.auth import REFRESH_COOKIE, request_has_csrf_guard
+
+        cookie_token = request.COOKIES.get(REFRESH_COOKIE) or ""
+        body_token = str(request.data.get("refresh") or "").strip()
+        used_cookie = bool(cookie_token and not body_token)
+        if used_cookie and not request_has_csrf_guard(request):
+            return error_response(
+                message="CSRF guard header required for cookie refresh.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        refresh_token = body_token or cookie_token
         if not refresh_token:
             return error_response(
                 message="Refresh token is required.",
@@ -200,7 +206,10 @@ class TokenRefreshView(PublicAPIView):
                 error_code=str(ErrorCode.TOKEN_EXPIRED),
                 http_status=status.HTTP_401_UNAUTHORIZED,
             )
-        response = success_response(data=tokens, message="Token refreshed.")
+        # Never echo raw JWTs into the JSON body for cookie-authenticated web
+        # sessions (keeps httpOnly cookies protected against XSS exfiltration).
+        payload = {"refreshed": True} if used_cookie else tokens
+        response = success_response(data=payload, message="Token refreshed.")
         set_auth_cookies(response, access=tokens["access"], refresh=tokens["refresh"])
         return response
 
@@ -221,8 +230,17 @@ class LogoutView(PublicAPIView):
     def post(self, request):
         from rest_framework_simplejwt.exceptions import TokenError
         from rest_framework_simplejwt.tokens import RefreshToken
+        from shared.auth import REFRESH_COOKIE, request_has_csrf_guard
 
-        refresh_token = get_refresh_token_from_request(request)
+        cookie_token = request.COOKIES.get(REFRESH_COOKIE) or ""
+        body_token = str(request.data.get("refresh") or "").strip()
+        if cookie_token and not body_token and not request_has_csrf_guard(request):
+            return error_response(
+                message="CSRF guard header required for cookie logout.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        refresh_token = body_token or cookie_token
         if refresh_token:
             try:
                 RefreshToken(refresh_token).blacklist()
