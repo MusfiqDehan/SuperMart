@@ -1,4 +1,3 @@
-from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -40,7 +39,7 @@ class EcommercePaymentCallbackView(APIView):
 
         payload = _payload(request)
         tran_id = str(payload.get("tran_id") or "")
-        order = handle_gateway_callback(
+        order, verified = handle_gateway_callback(
             tran_id=tran_id, payload=payload, outcome=self.outcome
         )
 
@@ -59,6 +58,7 @@ class EcommercePaymentCallbackView(APIView):
             with schema_context(get_public_schema_name()):
                 dom = (
                     Domain.objects.filter(tenant__schema_name=schema_name)
+                    .exclude(is_custom=True, is_verified=False)
                     .order_by("-is_primary", "id")
                     .first()
                 )
@@ -67,9 +67,13 @@ class EcommercePaymentCallbackView(APIView):
                     if port and port not in ("80", "443") and ":" not in host:
                         host = f"{host}:{port}"
                     base = f"{scheme}://{host}"
-            tracking = order_tracking_path(order)
-            sep = "&" if "?" in tracking else "?"
-            url = f"{base}{tracking}{sep}{urlencode({'payment': self.outcome})}"
+            if verified:
+                tracking = order_tracking_path(order)
+                sep = "&" if "?" in tracking else "?"
+                url = f"{base}{tracking}{sep}{urlencode({'payment': 'success'})}"
+            else:
+                effective_outcome = "failed" if self.outcome == "success" else self.outcome
+                url = f"{base}/store/order?{urlencode({'payment': effective_outcome})}"
             resp = HttpResponseRedirect(url)
             resp.status_code = 303
             return resp
@@ -78,7 +82,8 @@ class EcommercePaymentCallbackView(APIView):
             data={
                 "tran_id": tran_id,
                 "status": getattr(order, "status", self.outcome),
-                "order_id": str(order.id) if order else "",
+                "verified": verified,
+                "order_id": str(order.id) if (order and verified) else "",
             }
         )
 
