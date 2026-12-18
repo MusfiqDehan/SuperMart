@@ -3,7 +3,7 @@
 FROM oven/bun:1-alpine AS deps
 WORKDIR /app
 COPY package.json bun.lock* ./
-RUN bun install --frozen-lockfile || bun install
+RUN bun install --frozen-lockfile
 
 FROM oven/bun:1-alpine AS builder
 WORKDIR /app
@@ -35,9 +35,9 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN --mount=type=secret,id=sentry_auth_token,required=false \
     sh -c 'if [ -f /run/secrets/sentry_auth_token ]; then export SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token)"; fi; bun run build'
 
-# Production standalone runner uses Node 22 (officially supported by Next.js NFT
+# Production standalone runner uses Node 24 LTS (officially supported by Next.js NFT
 # and @sentry/nextjs; Bun remains the package manager and build tool above).
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

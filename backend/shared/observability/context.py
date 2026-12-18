@@ -61,10 +61,18 @@ def bind_request_context(request: Any, request_id: str) -> dict[str, Any]:
         user_id = str(getattr(user, "pk", "") or "")
         if user_id:
             log_ctx["user_id"] = user_id
-        if getattr(user, "is_superuser", False):
+        # Avoid invoking User.is_staff here — it triggers a PlatformUserRole SQL
+        # query on every authenticated request. Derive role from validated JWT claims.
+        auth_token = getattr(request, "auth", None)
+        is_platform_claim = (
+            bool(auth_token.get("platform_user"))
+            if hasattr(auth_token, "get")
+            else False
+        )
+        if is_platform_claim:
+            user_role = "platform"
+        elif getattr(user, "_cached_is_platform_superadmin", False):
             user_role = "superuser"
-        elif getattr(user, "is_staff", False):
-            user_role = "staff"
         else:
             user_role = "user"
         log_ctx["role"] = user_role

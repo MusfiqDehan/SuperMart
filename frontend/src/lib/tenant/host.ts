@@ -2,23 +2,35 @@ export type HostClassification =
   | { kind: "apex"; host: string }
   | { kind: "tenant"; host: string; subdomain: string | null; isCustomDomain: boolean };
 
+let cachedApexRaw: string | undefined;
+let cachedApexList: string[] = [];
+
 function parseApexDomains(): string[] {
   const raw =
     process.env.NEXT_PUBLIC_APEX_DOMAINS ||
     "localhost,127.0.0.1,supermart.musfiqdehan.com";
-  return raw
+  if (raw === cachedApexRaw) {
+    return cachedApexList;
+  }
+  cachedApexRaw = raw;
+  cachedApexList = raw
     .split(",")
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
+  return cachedApexList;
 }
 
+let cachedRootRaw: string | undefined;
+let cachedRootVal = "localhost";
+
 export function getRootDomain(): string {
-  return (
-    process.env.NEXT_PUBLIC_ROOT_DOMAIN ||
-    "localhost"
-  )
-    .trim()
-    .toLowerCase();
+  const raw = process.env.NEXT_PUBLIC_ROOT_DOMAIN || "localhost";
+  if (raw === cachedRootRaw) {
+    return cachedRootVal;
+  }
+  cachedRootRaw = raw;
+  cachedRootVal = raw.trim().toLowerCase() || "localhost";
+  return cachedRootVal;
 }
 
 export function stripPort(hostHeader: string | null | undefined): string {

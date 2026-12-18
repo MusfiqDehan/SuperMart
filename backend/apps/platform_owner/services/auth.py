@@ -77,6 +77,14 @@ class PlatformAuthService:
             ).first()
             if user is None or not PlatformUserRole.objects.filter(user=user).exists():
                 raise ValueError("User account is inactive.")
+            password_set_at = getattr(user, "password_set_at", None)
+            iat = refresh.get("iat")
+            if password_set_at and iat is not None:
+                from datetime import datetime, timedelta, timezone as dt_timezone
+
+                issued_at = datetime.fromtimestamp(int(iat), tz=dt_timezone.utc)
+                if issued_at < password_set_at - timedelta(seconds=1):
+                    raise ValueError("Token revoked by password change.")
             new_refresh = RefreshToken.for_user(user)
             new_refresh["platform_user"] = True
             access = new_refresh.access_token

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
-from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from django_tenants.utils import get_public_schema_name, get_tenant_model, schema_context
@@ -11,8 +10,7 @@ from apps.billing.models import PaymentTransaction, TenantPaymentGateway
 from apps.billing.services.base import build_callback_urls
 from apps.billing.services.factory import get_gateway
 from apps.ecommerce.models import EcommerceOrder
-from apps.ecommerce.services.checkout import confirm_paid_order, release_order_stock
-from apps.tenancy.models import Tenant
+from apps.ecommerce.services.checkout import confirm_paid_order
 
 
 def _tran_id_for(tenant, order: EcommerceOrder) -> str:
@@ -239,16 +237,46 @@ def _amounts_match(order: EcommerceOrder, amount_raw, currency: str) -> bool:
     ) and (not currency or currency == order.currency)
 
 
+def _resolve_tenant_sslcommerz_credentials(tenant) -> tuple[dict, bool] | None:
+    from apps.integrations.registry import SLUG_SSLCOMMERZ
+    from apps.integrations.services.gating import is_plugin_runtime_ready
+
+    ready, tcfg = is_plugin_runtime_ready(tenant, SLUG_SSLCOMMERZ)
+    if ready and tcfg is not None:
+        pub = tcfg.public_config or {}
+        sec = tcfg.get_secrets()
+        sid = str(pub.get("store_id", "")).strip()
+        spw = str(sec.get("store_password", "")).strip()
+        if sid and spw:
+            return {"store_id": sid, "store_password": spw}, tcfg.is_sandbox
+    legacy_row = TenantPaymentGateway.objects.filter(
+        gateway_slug="sslcommerz", is_active=True
+    ).first()
+    if legacy_row and isinstance(legacy_row.credentials, dict):
+        sid = str(legacy_row.credentials.get("store_id") or "").strip()
+        spw = str(legacy_row.credentials.get("store_password") or "").strip()
+        if sid and spw:
+            return {"store_id": sid, "store_password": spw}, legacy_row.is_sandbox
+    return None
+
+
 @transaction.atomic
-def handle_gateway_callback(*, tran_id: str, payload: dict, outcome: str) -> EcommerceOrder | None:
+def handle_gateway_callback(
+    *, tran_id: str, payload: dict, outcome: str
+) -> tuple[EcommerceOrder | None, bool]:
+    """Validate and process an SSLCommerz storefront callback.
+
+    Returns ``(order, verified)`` where ``verified`` is True only when the
+    payment was authoritatively validated server-side with SSLCommerz.
+    """
     schema_name, _ = parse_tran_id(tran_id)
     if not schema_name:
-        return None
+        return None, False
     TenantModel = get_tenant_model()
     with schema_context(get_public_schema_name()):
         tenant = TenantModel.objects.filter(schema_name=schema_name).first()
     if tenant is None:
-        return None
+        return None, False
     with schema_context(tenant.schema_name):
         txn = (
             PaymentTransaction.objects.select_for_update()
@@ -256,40 +284,64 @@ def handle_gateway_callback(*, tran_id: str, payload: dict, outcome: str) -> Eco
             .first()
         )
         if txn is None:
-            return None
+            return None, False
         order = (
             EcommerceOrder.objects.select_for_update()
             .filter(id=txn.source_id)
             .first()
         )
         if order is None:
-            return None
-        val_id = str(payload.get("val_id") or "")
-        if val_id and PaymentTransaction.objects.filter(val_id=val_id).exclude(pk=txn.pk).exists():
-            return order
+            return None, False
+        if txn.status == PaymentTransaction.STATUS_SUCCESS:
+            return order, True
+
         if outcome == "success":
-            if not _amounts_match(order, payload.get("amount"), payload.get("currency") or ""):
-                return order
+            val_id = str(payload.get("val_id") or "").strip()
+            if not val_id:
+                return order, False
+            if (
+                PaymentTransaction.objects.filter(val_id=val_id)
+                .exclude(pk=txn.pk)
+                .exists()
+            ):
+                return order, False
+            resolved = _resolve_tenant_sslcommerz_credentials(tenant)
+            if resolved is None:
+                return order, False
+            creds, is_sandbox = resolved
+            try:
+                gateway = get_gateway(
+                    "sslcommerz",
+                    credentials=creds,
+                    is_sandbox=is_sandbox,
+                    success_url="",
+                    fail_url="",
+                    cancel_url="",
+                    ipn_url="",
+                )
+                validation = gateway.validate(val_id)
+            except Exception:
+                return order, False
+
+            status_text = str(validation.get("status") or "").upper()
+            validated_tran = str(validation.get("tran_id") or "").strip()
+            if status_text not in {"VALID", "VALIDATED"} or validated_tran != txn.tran_id:
+                return order, False
+            if not _amounts_match(
+                order,
+                validation.get("amount"),
+                str(validation.get("currency") or ""),
+            ):
+                return order, False
+
             txn.status = PaymentTransaction.STATUS_SUCCESS
             txn.val_id = val_id
             txn.validated_at = timezone.now()
-            txn.gateway_response = payload
+            txn.gateway_response = {"callback": payload, "validation": validation}
             txn.save()
             confirm_paid_order(order)
-        elif outcome == "fail":
-            txn.status = PaymentTransaction.STATUS_FAILED
-            txn.gateway_response = payload
-            txn.save()
-            if order.status == EcommerceOrder.STATUS_PENDING_PAYMENT:
-                release_order_stock(order, note="Payment failed")
-                order.status = EcommerceOrder.STATUS_CANCELLED
-                order.save(update_fields=["status", "updated_at"])
-        else:
-            txn.status = PaymentTransaction.STATUS_CANCELLED
-            txn.gateway_response = payload
-            txn.save()
-            if order.status == EcommerceOrder.STATUS_PENDING_PAYMENT:
-                release_order_stock(order, note="Payment cancelled")
-                order.status = EcommerceOrder.STATUS_CANCELLED
-                order.save(update_fields=["status", "updated_at"])
-        return order
+            return order, True
+
+        # Do NOT cancel or release stock from unauthenticated browser /fail or /cancel
+        # redirects; order expiry cleanup handles unpaid pending_payment orders safely.
+        return order, False

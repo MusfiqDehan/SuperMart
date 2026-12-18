@@ -15,7 +15,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libpq-dev gcc curl build-essential \
- && pip install --no-cache-dir "uv==0.9.8" \
+ && pip install --no-cache-dir "uv==0.14.0" \
  && uv pip install --system --no-cache -r requirements.txt \
  && groupadd --gid ${APP_GID} app \
  && useradd --uid ${APP_UID} --gid ${APP_GID} --create-home --shell /usr/sbin/nologin app \

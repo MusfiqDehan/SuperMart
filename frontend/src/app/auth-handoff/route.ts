@@ -20,11 +20,24 @@ export async function GET(request: NextRequest) {
       : portal === "platform"
         ? "/platform/dashboard"
         : "/dashboard/overview";
-  const nextPath = request.nextUrl.searchParams.get("next") || defaultNext;
-  const safeNext =
-    nextPath.startsWith("/") && !nextPath.startsWith("//")
-      ? nextPath
-      : defaultNext;
+  const rawNext = request.nextUrl.searchParams.get("next") || defaultNext;
+  const baseUrl = new URL(request.url);
+  let redirectDestination = new URL(defaultNext, baseUrl);
+  if (
+    rawNext.startsWith("/") &&
+    !rawNext.startsWith("//") &&
+    !rawNext.includes("\\") &&
+    !/[\r\n\t\x00-\x1f]/.test(rawNext)
+  ) {
+    try {
+      const candidate = new URL(rawNext, baseUrl);
+      if (candidate.origin === baseUrl.origin) {
+        redirectDestination = candidate;
+      }
+    } catch {
+      // Fall back to defaultNext
+    }
+  }
 
   const fallbackLogin =
     portal === "storefront"
@@ -51,24 +64,32 @@ export async function GET(request: NextRequest) {
         ? `${INTERNAL_API_URL}/api/v1/integrations/meta-auth/handoff/exchange/`
         : `${INTERNAL_API_URL}/api/v1/tenancy/auth/handoff/exchange/`;
 
-  const upstream = await fetch(exchangeEndpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Host: incomingHost.split(":")[0] || "localhost",
-      "X-Requested-With": "XMLHttpRequest",
-    },
-    body: JSON.stringify({ code }),
-    cache: "no-store",
-  });
-
-  if (!upstream.ok) {
+  let upstream: Response;
+  try {
+    upstream = await fetch(exchangeEndpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Host: incomingHost.split(",")[0]?.trim().split(":")[0] || "localhost",
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: JSON.stringify({ code }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
     return NextResponse.redirect(
-      new URL(`${fallbackLogin}?error=invalid_handoff`, request.url)
+      new URL(`${fallbackLogin}?error=handoff_unavailable`, baseUrl)
     );
   }
 
-  const redirect = NextResponse.redirect(new URL(safeNext, request.url));
+  if (!upstream.ok) {
+    return NextResponse.redirect(
+      new URL(`${fallbackLogin}?error=invalid_handoff`, baseUrl)
+    );
+  }
+
+  const redirect = NextResponse.redirect(redirectDestination);
   const setCookies =
     typeof upstream.headers.getSetCookie === "function"
       ? upstream.headers.getSetCookie()

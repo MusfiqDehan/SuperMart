@@ -6,6 +6,7 @@ import {
   fetchHostBranding,
   fetchInternalAssetBuffer,
   resolveRequestHost,
+  SHARP_MAX_INPUT_PIXELS,
 } from "@/lib/seo/branding-metadata";
 import { normalizeBrandHex } from "@/lib/theme/brand-palette";
 
@@ -13,6 +14,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const ALLOWED_SIZES = new Set([16, 32, 48, 64, 128, 180, 192, 512]);
+
+function hasAdminPreviewSession(request: NextRequest): boolean {
+  return Boolean(
+    request.cookies.get("supermart_access")?.value ||
+      request.cookies.get("supermart_platform_access")?.value
+  );
+}
 
 export async function GET(request: NextRequest) {
   const url = request.nextUrl;
@@ -26,13 +34,15 @@ export async function GET(request: NextRequest) {
       : "standard";
   const requestedSize = Number(url.searchParams.get("size") || (format === "png" ? 192 : 64));
   const size = ALLOWED_SIZES.has(requestedSize) ? requestedSize : format === "png" ? 192 : 64;
-  const colorOverride = url.searchParams.get("color");
-  const scopeOverride =
-    url.searchParams.get("scope") === "platform"
+  const allowPreview = hasAdminPreviewSession(request);
+  const colorOverride = allowPreview ? url.searchParams.get("color") : null;
+  const scopeOverride = allowPreview
+    ? url.searchParams.get("scope") === "platform"
       ? "platform"
       : url.searchParams.get("scope") === "tenant"
-      ? "tenant"
-      : undefined;
+        ? "tenant"
+        : undefined
+    : undefined;
   const isPreview = Boolean(colorOverride || scopeOverride);
 
   const rawHost = resolveRequestHost(request.headers);
@@ -61,7 +71,7 @@ export async function GET(request: NextRequest) {
         const padding = Math.max(2, Math.round(pngSize * padRatio));
         const inner = Math.max(12, pngSize - padding * 2);
 
-        let pipeline = sharp(rawBuf)
+        let pipeline = sharp(rawBuf, { limitInputPixels: SHARP_MAX_INPUT_PIXELS })
           .resize(inner, inner, {
             fit: "contain",
             background: { r: 255, g: 255, b: 255, alpha: 0 },
@@ -90,6 +100,7 @@ export async function GET(request: NextRequest) {
           headers: {
             "Content-Type": "image/png",
             "Cache-Control": cacheHeader,
+            Vary: "Host",
           },
         });
       } catch {
@@ -113,6 +124,7 @@ export async function GET(request: NextRequest) {
       headers: {
         "Content-Type": "image/png",
         "Cache-Control": cacheHeader,
+        Vary: "Host",
       },
     });
   }
@@ -122,6 +134,7 @@ export async function GET(request: NextRequest) {
     headers: {
       "Content-Type": "image/svg+xml; charset=utf-8",
       "Cache-Control": cacheHeader,
+      Vary: "Host",
     },
   });
 }

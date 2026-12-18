@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { DataTableColumnDef as ColumnDef } from "@/components/dashboard/data-table";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import { apiList, apiRequest } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import { useCursorPagination } from "@/lib/hooks/use-cursor-pagination";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { DataTable } from "@/components/dashboard/data-table";
 import { StatusBadge } from "@/components/dashboard/status-badge";
@@ -52,6 +53,7 @@ export function SimpleResourcePage({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const pager = useCursorPagination(10);
   const [values, setValues] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
@@ -60,11 +62,11 @@ export function SimpleResourcePage({
   });
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: [...queryKey, search, pager.cursor, pager.pageSize],
+    queryKey: [...queryKey, debouncedSearch, pager.cursor, pager.pageSize],
     queryFn: () =>
       apiList<Record<string, unknown>>(endpoint, {
         query: {
-          search: search || undefined,
+          search: debouncedSearch || undefined,
           cursor: pager.cursor,
           page_size: pager.pageSize,
         },

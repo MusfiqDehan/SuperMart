@@ -172,7 +172,8 @@ export function TenantShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { access, isLoading, isError, can, hasFeature } = useTenantAccess();
-  const { activeBranchId, setActiveBranchId } = useUiStore();
+  const activeBranchId = useUiStore((s) => s.activeBranchId);
+  const setActiveBranchId = useUiStore((s) => s.setActiveBranchId);
   const [wsStatus, setWsStatus] = useState<"connected" | "reconnecting" | "offline">("offline");
 
   const isAuthenticated = Boolean(access);
@@ -210,7 +211,11 @@ export function TenantShell({ children }: { children: ReactNode }) {
             description: event.body ? String(event.body) : undefined,
           });
         } else if (eventName.includes("stock") || eventName.includes("inventory")) {
-          queryClient.invalidateQueries({ queryKey: ["inventory"] });
+          queryClient.invalidateQueries({ queryKey: ["inventory", "stock-levels"] });
+          queryClient.invalidateQueries({ queryKey: ["inventory", "stock-adjustments"] });
+          queryClient.invalidateQueries({ queryKey: ["inventory", "stock-movements"] });
+          queryClient.invalidateQueries({ queryKey: queryKeys.inventory.lowStock });
+          queryClient.invalidateQueries({ queryKey: ["inventory", "dashboard"] });
         } else if (eventName.includes("meta.inbox")) {
           queryClient.invalidateQueries({ queryKey: ["meta", "inbox"] });
           queryClient.invalidateQueries({ queryKey: queryKeys.meta.overview });
@@ -338,6 +343,7 @@ export function TenantShell({ children }: { children: ReactNode }) {
           <Link
             href="/"
             target="_blank"
+            rel="noopener noreferrer"
             className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-surface-subtle"
           >
             View Storefront <ExternalLink className="h-3 w-3" />

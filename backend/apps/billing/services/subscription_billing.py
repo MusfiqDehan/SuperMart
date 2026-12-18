@@ -47,6 +47,7 @@ def _sync_tenant_features_from_subscriptions(tenant: Tenant) -> None:
     set_tenant_features(tenant, sorted(limits.feature_keys))
 
 
+@transaction.atomic
 def activate_tenant_subscription(invoice: TenantSubscriptionInvoice) -> None:
     """Activate or update subscription from a successful invoice."""
     tenant = invoice.tenant
@@ -159,7 +160,7 @@ def resolve_platform_gateway_credentials(
         legacy = PaymentGateway.objects.filter(slug=slug, is_active=True).first()
         if legacy is not None and isinstance(legacy.platform_credentials, dict):
             if require_subscription_enabled and not legacy.is_default_for_subscriptions:
-                pass
+                return None
             if _platform_gateway_has_credentials(slug, legacy.platform_credentials):
                 return dict(legacy.platform_credentials), legacy.is_sandbox
     return None
@@ -266,15 +267,21 @@ def initiate_for_tenant(
             applied_coupon = None
             normalized_code = (coupon_code or "").strip().upper()
             if normalized_code:
-                applied_coupon = PlatformCoupon.objects.filter(
-                    code__iexact=normalized_code
-                ).first()
+                from django.db.models import F
+
+                applied_coupon = (
+                    PlatformCoupon.objects.select_for_update()
+                    .filter(code__iexact=normalized_code)
+                    .first()
+                )
                 if applied_coupon is None:
                     raise ValueError("Invalid coupon code.")
                 discount = applied_coupon.calculate_discount(amount_usd, pkg.slug)
                 amount_usd = max(Decimal("0.00"), amount_usd - discount)
-                applied_coupon.used_count += 1
-                applied_coupon.save(update_fields=["used_count", "updated_at"])
+                PlatformCoupon.objects.filter(pk=applied_coupon.pk).update(
+                    used_count=F("used_count") + 1,
+                    updated_at=timezone.now(),
+                )
 
             now = timezone.now()
             period_end = now + timedelta(days=period_days)

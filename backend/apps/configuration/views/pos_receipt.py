@@ -376,11 +376,16 @@ class POSReceiptPrinterDeviceListCreateView(ModelCRUDView):
         return super().get_permissions()
 
     def get_queryset(self):
+        from shared.tenancy.helpers import scope_queryset_by_branch_access
+
         qs = super().get_queryset()
-        branch_id = self.request.query_params.get("branch", "").strip()
-        if branch_id:
-            return qs.filter(branch_id=branch_id)
-        return qs
+        branch_id = self.request.query_params.get("branch", "").strip() or None
+        return scope_queryset_by_branch_access(
+            qs,
+            self.request.user,
+            branch_field="branch_id",
+            branch_filter_id=branch_id,
+        )
 
     def _list(self, request):
         branch_id = request.query_params.get("branch", "").strip()
@@ -435,6 +440,8 @@ class POSReceiptPrinterDeviceListCreateView(ModelCRUDView):
     },
 )
 class POSReceiptPrinterDeviceDetailView(POSReceiptPrinterDeviceListCreateView):
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+
     def get_permissions(self):
         if self.request.method in ("PUT", "PATCH", "DELETE"):
             return [HasFeaturePermission.require("pos", "edit")()]
@@ -467,6 +474,11 @@ class POSReceiptPrinterDeviceDetailView(POSReceiptPrinterDeviceListCreateView):
         denied = _branch_access_response(request.user, device.branch_id)
         if denied is not None:
             return denied
+        incoming_branch = request.data.get("branch")
+        if incoming_branch is not None and str(incoming_branch) != str(device.branch_id):
+            denied_target = _branch_access_response(request.user, incoming_branch)
+            if denied_target is not None:
+                return denied_target
         return super().patch(request, pk, **kwargs)
 
     def delete(self, request, pk, **kwargs):

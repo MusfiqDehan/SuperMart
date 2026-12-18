@@ -14,7 +14,9 @@ from shared.responses.exceptions import DomainAPIException
 
 class PromotionService:
     @classmethod
-    def validate_coupon(cls, code: str, *, lock: bool = False) -> tuple[Coupon, Decimal]:
+    def validate_coupon(
+        cls, code: str, *, lock: bool = False, branch_id=None
+    ) -> tuple[Coupon, Decimal]:
         qs = Coupon.objects.select_related("promotion").filter(
             code__iexact=code.strip(), is_active=True
         )
@@ -33,6 +35,20 @@ class PromotionService:
                 user_message="Coupon usage limit reached.",
             )
         promo = coupon.promotion
+        if not promo.is_active:
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                user_message="Promotion is inactive.",
+            )
+        if (
+            branch_id is not None
+            and promo.branch_id is not None
+            and str(promo.branch_id) != str(branch_id)
+        ):
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                user_message="Coupon is not valid for this branch.",
+            )
         cls._validate_promotion_window(promo)
         return coupon, cls._discount_amount(promo)
 

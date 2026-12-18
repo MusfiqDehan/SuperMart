@@ -201,15 +201,50 @@ def test_late_payment_marks_unfulfillable(tenant, storefront_catalog):
     )
     order.payment_transaction = txn
     order.save(update_fields=["payment_transaction"])
-    handle_gateway_callback(
+    from unittest.mock import MagicMock, patch
+
+    # Forged callback without server-side validation must never mark order paid
+    _, verified_unverified = handle_gateway_callback(
         tran_id=tran_id,
         payload={
             "amount": str(order.grand_total),
             "currency": order.currency,
-            "val_id": "val-late",
+            "val_id": "val-forged",
         },
         outcome="success",
     )
+    assert verified_unverified is False
+    order.refresh_from_db()
+    assert order.status == EcommerceOrder.STATUS_EXPIRED
+
+    mock_gw = MagicMock()
+    mock_gw.validate.return_value = {
+        "status": "VALID",
+        "tran_id": tran_id,
+        "amount": str(order.grand_total),
+        "currency": order.currency,
+        "val_id": "val-late",
+    }
+    with (
+        patch(
+            "apps.ecommerce.services.payments._resolve_tenant_sslcommerz_credentials",
+            return_value=({"store_id": "store", "store_password": "pass"}, True),
+        ),
+        patch(
+            "apps.ecommerce.services.payments.get_gateway",
+            return_value=mock_gw,
+        ),
+    ):
+        _, verified = handle_gateway_callback(
+            tran_id=tran_id,
+            payload={
+                "amount": str(order.grand_total),
+                "currency": order.currency,
+                "val_id": "val-late",
+            },
+            outcome="success",
+        )
+    assert verified is True
     order.refresh_from_db()
     assert order.status == EcommerceOrder.STATUS_PAID_UNFULFILLABLE
     assert product.stock_levels.first().quantity == Decimal("20")

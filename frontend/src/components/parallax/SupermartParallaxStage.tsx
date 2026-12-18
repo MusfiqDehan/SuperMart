@@ -376,8 +376,6 @@ export function SupermartParallaxStage() {
             const midShiftY = reducedMotion ? 0 : (localP - 0.5) * -10.5;
             const nearShiftY = reducedMotion ? 0 : (localP - 0.5) * -16.5;
             const titleShiftY = reducedMotion ? 0 : localP * -15;
-            const blurPx =
-              reducedMotion || opacity > 0.9 ? 0 : Number(((1 - opacity) * 3.5).toFixed(2));
 
             return (
               <section
@@ -385,7 +383,6 @@ export function SupermartParallaxStage() {
                 style={{
                   opacity,
                   visibility: opacity <= 0.002 ? "hidden" : "visible",
-                  filter: blurPx > 0.15 ? `blur(${blurPx}px)` : "none",
                 }}
                 className="pointer-events-none absolute inset-0 will-change-[opacity]"
                 aria-hidden={activeChapterIdx !== idx}
@@ -407,8 +404,8 @@ export function SupermartParallaxStage() {
                       "h-full w-full object-cover",
                       !isNight && "brightness-[0.91] contrast-[1.05] saturate-[1.06]"
                     )}
-                    loading={idx <= 1 ? "eager" : "lazy"}
-                    decoding={idx === 0 ? "sync" : "async"}
+                    loading={idx === 0 ? "eager" : "lazy"}
+                    decoding="async"
                     fetchPriority={idx === 0 ? "high" : "auto"}
                   />
                 </div>

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection
 from django.http import JsonResponse
+
+logger = logging.getLogger(__name__)
 
 
 def tenant_health(request):
@@ -24,10 +27,14 @@ def tenant_health(request):
 
 
 def _check_database() -> dict:
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT 1")
-        cursor.fetchone()
-    return {"ok": True}
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+        return {"ok": True}
+    finally:
+        # Close the thread-local DB connection so probe threads never leak sockets.
+        connection.close()
 
 
 def _check_redis() -> dict:
@@ -38,14 +45,18 @@ def _check_redis() -> dict:
 
 
 def _run_with_timeout(fn, timeout_seconds: float) -> dict:
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(fn)
-        try:
-            return future.result(timeout=timeout_seconds)
-        except FuturesTimeoutError as exc:
-            raise TimeoutError(
-                f"{fn.__name__} timed out after {timeout_seconds}s"
-            ) from exc
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(fn)
+    try:
+        return future.result(timeout=timeout_seconds)
+    except FuturesTimeoutError as exc:
+        future.cancel()
+        raise TimeoutError(
+            f"{fn.__name__} timed out after {timeout_seconds}s"
+        ) from exc
+    finally:
+        # Never block indefinitely waiting for a hung probe thread on shutdown.
+        executor.shutdown(wait=False, cancel_futures=True)
 
 
 def readiness_health(request):
@@ -61,7 +72,11 @@ def readiness_health(request):
         except (
             Exception
         ) as exc:  # noqa: BLE001 — health endpoint must surface any dependency failure
-            checks[name] = {"ok": False, "error": str(exc)}
+            logger.warning("Readiness probe failed for %s: %s", name, exc)
+            checks[name] = {
+                "ok": False,
+                "error": str(exc) if getattr(settings, "DEBUG", False) else "unavailable",
+            }
 
     all_ok = all(check.get("ok") for check in checks.values())
     payload = {

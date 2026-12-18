@@ -147,12 +147,14 @@ class PublicBranchListView(APIView):
         cache_key = public_branches_key(schema_name, minimal=False, homepage=homepage)
 
         def load():
+            from apps.branch.serializers.branch import PublicBranchSerializer
+
             queryset = Branch.objects.filter(is_active=True).order_by(
                 "display_order", "name"
             )
             if homepage:
                 queryset = queryset.filter(show_on_homepage=True)
-            return BranchSerializer(queryset, many=True).data
+            return PublicBranchSerializer(queryset, many=True).data
 
         return success_response(
             data=get_cached_value(cache_key, PUBLIC_BRANCH_TTL, load),
@@ -206,7 +208,10 @@ class PublicBranchMinimalListView(APIView):
     },
 )
 class BranchSummaryView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [
+        IsAuthenticated,
+        HasFeaturePermission.require("branches", "view"),
+    ]
 
     def get(self, request):
         if not is_tenant_admin_user(request.user):
@@ -259,9 +264,14 @@ class BranchSummaryView(APIView):
     },
 )
 class BranchManagerAssignView(APIView):
-    permission_classes = [HasFeaturePermission.require("branches", "edit")]
+    permission_classes = [
+        HasFeaturePermission.require("branches", "edit"),
+        HasFeaturePermission.require("permissions", "edit"),
+    ]
 
     def post(self, request, pk):
+        from shared.tenancy.helpers import assert_actor_can_manage_user
+
         branch = Branch.objects.filter(pk=pk).first()
         if branch is None:
             return error_response(
@@ -282,6 +292,7 @@ class BranchManagerAssignView(APIView):
                 error_code=str(ErrorCode.NOT_FOUND),
                 http_status=status.HTTP_404_NOT_FOUND,
             )
+        assert_actor_can_manage_user(request.user, user)
         assign_branch_manager(branch, user)
         return success_response(
             data=BranchSerializer(branch).data,

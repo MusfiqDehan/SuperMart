@@ -1,5 +1,7 @@
 """Gunicorn worker class for serving the Django ASGI app under uvicorn."""
 
+import os
+
 from uvicorn_worker import UvicornWorker
 
 
@@ -19,4 +21,10 @@ class DjangoUvicornWorker(UvicornWorker):
     CONFIG_KWARGS replaces the parent's mapping rather than merging with it.
     """
 
-    CONFIG_KWARGS = {"loop": "auto", "http": "auto", "lifespan": "off"}
+    CONFIG_KWARGS = {
+        "loop": "auto",
+        "http": "auto",
+        "lifespan": "off",
+        "proxy_headers": True,
+        "forwarded_allow_ips": os.environ.get("UVICORN_FORWARDED_ALLOW_IPS", "*"),
+    }

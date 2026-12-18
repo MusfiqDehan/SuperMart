@@ -116,7 +116,7 @@ services:
     environment:
       <<: *otel-env
       OTEL_SERVICE_NAME: "supermart-backend"
-      NUM_PROXIES: "1"
+      NUM_PROXIES: "2"
       TRAEFIK_CUSTOM_DOMAINS_FILE: "/etc/supermart/traefik-generated/custom-domains.yml"
     expose:
       - "8002"
@@ -150,8 +150,8 @@ services:
       - "traefik.enable=true"
       - "traefik.docker.network=traefik_proxy"
 
-      # ── HTTPS API, Admin, Media & Static — platform hosts
-      - "traefik.http.routers.supermart-backend-api.rule=(Host(`supermart.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.supermart\\.musfiqdehan\\.com$`)) && (PathPrefix(`/api`) || PathPrefix(`/admin/`) || Path(`/admin`) || PathPrefix(`/media`) || PathPrefix(`/static`))"
+      # ── HTTPS API, Media & Static — platform hosts
+      - "traefik.http.routers.supermart-backend-api.rule=(Host(`supermart.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.supermart\\.musfiqdehan\\.com$`)) && (PathPrefix(`/api`) || PathPrefix(`/media`) || PathPrefix(`/static`))"
       - "traefik.http.routers.supermart-backend-api.entrypoints=websecure"
       - "traefik.http.routers.supermart-backend-api.tls=true"
       - "traefik.http.routers.supermart-backend-api.tls.certresolver=letsencrypt"
@@ -161,6 +161,15 @@ services:
       - "traefik.http.routers.supermart-backend-api.middlewares=security-headers@file,compress@file,api-ratelimit@file"
       - "traefik.http.routers.supermart-backend-api.observability.tracing=true"
       - "traefik.http.routers.supermart-backend-api.service=supermart-backend"
+
+      # ── HTTPS Django Admin — apex-only behind monitoring basic-auth
+      - "traefik.http.routers.supermart-backend-admin.rule=Host(`supermart.musfiqdehan.com`) && (PathPrefix(`/admin/`) || Path(`/admin`))"
+      - "traefik.http.routers.supermart-backend-admin.entrypoints=websecure"
+      - "traefik.http.routers.supermart-backend-admin.tls=true"
+      - "traefik.http.routers.supermart-backend-admin.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.supermart-backend-admin.priority=120"
+      - "traefik.http.routers.supermart-backend-admin.middlewares=security-headers@file,monitoring-basic-auth@file,api-ratelimit@file"
+      - "traefik.http.routers.supermart-backend-admin.service=supermart-backend"
 
       # ── HTTPS WebSocket (Django Channels) — platform hosts
       - "traefik.http.routers.supermart-backend-ws.rule=(Host(`supermart.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.supermart\\.musfiqdehan\\.com$`)) && PathPrefix(`/ws`)"
@@ -199,6 +208,7 @@ services:
     environment:
       <<: *otel-env
       OTEL_SERVICE_NAME: "supermart-celery-worker"
+      SKIP_DB_BOOTSTRAP: "1"
       TRAEFIK_CUSTOM_DOMAINS_FILE: "/etc/supermart/traefik-generated/custom-domains.yml"
     depends_on:
       pgbouncer:
@@ -228,7 +238,6 @@ services:
       - supermart_traefik_generated:/etc/supermart/traefik-generated
     networks:
       - app_network
-      - traefik_proxy
     mem_limit: 1024m
     logging: *default-logging
     restart: unless-stopped
@@ -243,6 +252,7 @@ services:
     environment:
       <<: *otel-env
       OTEL_SERVICE_NAME: "supermart-celery-beat"
+      SKIP_DB_BOOTSTRAP: "1"
     depends_on:
       pgbouncer:
         condition: service_started
@@ -266,7 +276,6 @@ services:
       - backend_static:/app/staticfiles
     networks:
       - app_network
-      - traefik_proxy
     mem_limit: 256m
     logging: *default-logging
     restart: unless-stopped

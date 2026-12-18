@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import ipaddress
+import socket
+from urllib.parse import urlparse
+
 from django.conf import settings
 from django.db import connection
 from django.db.models import Q
@@ -9,6 +13,59 @@ from django_tenants.utils import get_public_schema_name
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
+
+_ALLOWED_PUSH_HOSTS = (
+    "fcm.googleapis.com",
+    "android.googleapis.com",
+    "updates.push.services.mozilla.com",
+    "updates-autopush.stage.mozaws.net",
+    "web.push.apple.com",
+)
+_ALLOWED_PUSH_SUFFIXES = (
+    ".push.apple.com",
+    ".notify.windows.com",
+    ".webpush.wns.windows.com",
+    ".push.services.mozilla.com",
+)
+
+
+def validate_web_push_endpoint(endpoint: str) -> bool:
+    """Validate that a Web Push subscription endpoint is a public HTTPS push service URL."""
+    try:
+        parsed = urlparse(endpoint)
+    except Exception:
+        return False
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    if parsed.username or parsed.password or parsed.port not in (None, 443):
+        return False
+    host = parsed.hostname.strip().lower().rstrip(".")
+    if not host:
+        return False
+    allowed = host in _ALLOWED_PUSH_HOSTS or any(
+        host.endswith(suffix) for suffix in _ALLOWED_PUSH_SUFFIXES
+    )
+    if not allowed:
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_global and not (
+            ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+        )
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return True
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+            if not ip.is_global or ip.is_private or ip.is_loopback or ip.is_link_local:
+                return False
+        except ValueError:
+            return False
+    return True
 
 from apps.notifications.models import Notification, PushSubscription
 from shared.pagination import CursorPagination
@@ -115,6 +172,12 @@ class PushSubscribeView(APIView):
                 error_code=str(ErrorCode.VALIDATION_ERROR),
                 http_status=400,
             )
+        if not validate_web_push_endpoint(endpoint):
+            return error_response(
+                message="Invalid or disallowed Web Push endpoint URL.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=400,
+            )
 
         actor_type = PushSubscription.ACTOR_STAFF
         actor_id = None
@@ -171,5 +234,20 @@ class PushUnsubscribeView(APIView):
                 error_code=str(ErrorCode.VALIDATION_ERROR),
                 http_status=400,
             )
-        PushSubscription.objects.filter(endpoint=endpoint).delete()
+        actor_id = None
+        if getattr(request, "user", None) and request.user.is_authenticated:
+            actor_id = request.user.id
+        else:
+            from apps.ecommerce.auth import get_account_from_request
+
+            account = get_account_from_request(request)
+            if account is not None:
+                actor_id = account.id
+        if actor_id is None:
+            return error_response(
+                message="Authentication required to unsubscribe from push notifications.",
+                error_code=str(ErrorCode.AUTHENTICATION_REQUIRED),
+                http_status=401,
+            )
+        PushSubscription.objects.filter(endpoint=endpoint, actor_id=actor_id).delete()
         return success_response(data={}, message="Push subscription removed.")

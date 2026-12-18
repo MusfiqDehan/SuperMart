@@ -144,14 +144,15 @@ export function MetaCrossPostComposer({
     );
   }
 
+  const [renderTimeMs] = useState(() => Date.now());
   const scheduleEngineHint = useMemo(() => {
     if (!isScheduled || !scheduledFor) return "";
-    const diffMin = (new Date(scheduledFor).getTime() - Date.now()) / 60000;
+    const diffMin = (new Date(scheduledFor).getTime() - renderTimeMs) / 60000;
     if (selectedChannels.includes("facebook_page") && diffMin >= 10 && diffMin <= 30 * 24 * 60) {
       return "Facebook uses Meta Native Scheduling (10m–30d); IG/Threads use SuperMart Cloud Scheduler.";
     }
     return "Dispatched automatically via SuperMart Cloud Scheduler (Celery Beat).";
-  }, [isScheduled, scheduledFor, selectedChannels]);
+  }, [isScheduled, scheduledFor, selectedChannels, renderTimeMs]);
 
   return (
     <div className="space-y-6">

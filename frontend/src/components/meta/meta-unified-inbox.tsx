@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { toast } from "sonner";
 import {
   Bot,
@@ -41,17 +42,23 @@ export function MetaUnifiedInbox({
   const [channelFilter, setChannelFilter] = useState<"" | MetaInboxChannel>(defaultChannel);
   const [statusFilter, setStatusFilter] = useState<"" | "open" | "resolved">("");
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
 
   const { data: threadsData, isLoading } = useQuery({
-    queryKey: queryKeys.meta.inboxThreads({ channelFilter, statusFilter, search }),
+    queryKey: queryKeys.meta.inboxThreads({
+      channelFilter,
+      statusFilter,
+      search: debouncedSearch,
+    }),
     queryFn: () =>
       metaApi.listInboxThreads({
         channel: channelFilter || undefined,
         status: statusFilter || undefined,
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const threads = useMemo(() => threadsData?.items ?? [], [threadsData?.items]);

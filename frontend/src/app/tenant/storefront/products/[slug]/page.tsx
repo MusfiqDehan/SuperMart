@@ -28,7 +28,8 @@ export default function StorefrontProductDetailPage({
 }) {
   const { slug } = use(params);
   const { config } = useStorefrontContext();
-  const { addOrIncrement, openDrawer } = useStorefrontCartStore();
+  const addOrIncrement = useStorefrontCartStore((s) => s.addOrIncrement);
+  const openDrawer = useStorefrontCartStore((s) => s.openDrawer);
 
   const [qty, setQty] = useState(1);
   const [selectedVariant, setSelectedVariant] = useState<string | undefined>(undefined);
@@ -132,7 +133,12 @@ export default function StorefrontProductDetailPage({
     <div className="mx-auto max-w-7xl space-y-16 px-4 py-8 sm:px-6">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd)
+            .replace(/</g, "\\u003c")
+            .replace(/>/g, "\\u003e")
+            .replace(/&/g, "\\u0026"),
+        }}
       />
 
       <Link

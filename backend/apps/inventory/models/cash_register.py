@@ -74,3 +74,9 @@ class CashRegisterMovement(BaseModel):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["register", "movement_type", "-created_at"],
+                name="idx_cash_mv_reg_type_dt",
+            ),
+        ]

@@ -10,6 +10,7 @@ import {
   ogBackdropForTheme,
   readableForegroundForHex,
   resolveRequestHost,
+  SHARP_MAX_INPUT_PIXELS,
 } from "@/lib/seo/branding-metadata";
 import { normalizeBrandHex } from "@/lib/theme/brand-palette";
 import { isValidThemeKey } from "@/themes/schema";
@@ -34,19 +35,25 @@ export async function GET(request: NextRequest) {
   const rawHost = resolveRequestHost(request.headers);
   const hostNoPort = rawHost.split(":")[0]?.trim().toLowerCase() || "localhost";
 
+  const allowPreview = Boolean(
+    request.cookies.get("supermart_access")?.value ||
+      request.cookies.get("supermart_platform_access")?.value
+  );
+
   const mode = sp.get("mode") || "auto";
   const slug = sp.get("slug") || "";
-  const forceDynamic = sp.get("dynamic") === "1";
-  const colorOverride = sp.get("color");
-  const titleOverride = sp.get("title");
-  const subtitleOverride = sp.get("subtitle");
-  const themeOverride = sp.get("theme");
-  const scopeOverride =
-    sp.get("scope") === "platform"
+  const forceDynamic = allowPreview && sp.get("dynamic") === "1";
+  const colorOverride = allowPreview ? sp.get("color") : null;
+  const titleOverride = allowPreview ? sp.get("title") : null;
+  const subtitleOverride = allowPreview ? sp.get("subtitle") : null;
+  const themeOverride = allowPreview ? sp.get("theme") : null;
+  const scopeOverride = allowPreview
+    ? sp.get("scope") === "platform"
       ? "platform"
       : sp.get("scope") === "tenant"
-      ? "tenant"
-      : undefined;
+        ? "tenant"
+        : undefined
+    : undefined;
 
   const isPreview = Boolean(
     colorOverride || titleOverride || subtitleOverride || themeOverride || scopeOverride || forceDynamic
@@ -67,7 +74,9 @@ export async function GET(request: NextRequest) {
     const customBuf = await fetchInternalAssetBuffer(branding.socialCoverUrl, rawHost);
     if (customBuf) {
       try {
-        const fitted = await sharp(customBuf)
+        const fitted = await sharp(customBuf, {
+          limitInputPixels: SHARP_MAX_INPUT_PIXELS,
+        })
           .resize(WIDTH, HEIGHT, { fit: "cover", position: "centre" })
           .jpeg({ quality: 86, mozjpeg: true })
           .toBuffer();
@@ -76,6 +85,7 @@ export async function GET(request: NextRequest) {
           headers: {
             "Content-Type": "image/jpeg",
             "Cache-Control": cacheHeader,
+            Vary: "Host",
           },
         });
       } catch {
@@ -116,6 +126,7 @@ export async function GET(request: NextRequest) {
         {
           headers: { Accept: "application/json", Host: hostNoPort },
           cache: "no-store",
+          signal: AbortSignal.timeout(5_000),
         }
       );
       if (prodRes.ok) {
@@ -375,7 +386,7 @@ export async function GET(request: NextRequest) {
       {
         width: WIDTH,
         height: HEIGHT,
-        headers: { "Cache-Control": cacheHeader },
+        headers: { "Cache-Control": cacheHeader, Vary: "Host" },
       }
     );
   }
@@ -586,7 +597,7 @@ export async function GET(request: NextRequest) {
     {
       width: WIDTH,
       height: HEIGHT,
-      headers: { "Cache-Control": cacheHeader },
+      headers: { "Cache-Control": cacheHeader, Vary: "Host" },
     }
   );
 }

@@ -47,3 +47,6 @@ class ProductReview(BaseModel):
                 name="uniq_storefront_review_per_product",
             )
         ]
+        indexes = [
+            models.Index(fields=["product", "status"], name="idx_ecom_review_prod_st"),
+        ]

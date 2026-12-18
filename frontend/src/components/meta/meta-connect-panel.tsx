@@ -10,6 +10,7 @@ import {
 } from "@/lib/api/modules/meta.api";
 import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
+import { sanitizeExternalUrl } from "@/lib/security/sanitize-url";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -131,8 +132,9 @@ export function MetaConnectPanel({
   const startOAuthMut = useMutation({
     mutationFn: () => metaApi.startOAuth(channel),
     onSuccess: (res) => {
-      if (res.auth_url) {
-        window.location.href = res.auth_url;
+      const safeAuthUrl = sanitizeExternalUrl(res.auth_url);
+      if (safeAuthUrl) {
+        window.location.href = safeAuthUrl;
       }
     },
     onError: (err) =>

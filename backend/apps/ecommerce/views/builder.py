@@ -349,6 +349,18 @@ class StorefrontPasswordChangeView(APIView):
             )
         account.password_hash = make_password(new_pw)
         account.save(update_fields=["password_hash", "updated_at"])
+        from apps.ecommerce.auth import CUSTOMER_SESSION_COOKIE, hash_token
+        from apps.ecommerce.models import CustomerSession
+
+        current_raw = (
+            request.COOKIES.get(CUSTOMER_SESSION_COOKIE)
+            or request.META.get("HTTP_X_STORE_SESSION")
+            or ""
+        ).strip()
+        qs = CustomerSession.objects.filter(account=account)
+        if current_raw:
+            qs = qs.exclude(token_hash=hash_token(current_raw))
+        qs.delete()
         return success_response(data={}, message="Password updated.")
 
 
@@ -414,6 +426,9 @@ class StorefrontPasswordResetConfirmView(APIView):
             )
         account.password_hash = make_password(new_pw)
         account.save(update_fields=["password_hash", "updated_at"])
+        from apps.ecommerce.models import CustomerSession
+
+        CustomerSession.objects.filter(account=account).delete()
         cache.delete(key)
         return success_response(data={}, message="Password reset successful.")
 
@@ -493,9 +508,37 @@ class AdminStorefrontPublishView(APIView):
     permission_classes = [HasFeaturePermission.require("storefront", "edit")]
 
     def post(self, request):
+        from apps.access.services.permissions import user_can
+        from apps.tenancy.services import is_feature_enabled_for_tenant
+
         sf = get_storefront_settings()
+        tenant = getattr(request, "tenant", None)
+        can_custom_name = bool(
+            tenant
+            and is_feature_enabled_for_tenant(tenant, "custom_store_name")
+            and user_can(request.user, "custom_store_name", "edit")
+        )
+        can_custom_colors = bool(
+            tenant
+            and is_feature_enabled_for_tenant(tenant, "custom_theme_color")
+            and user_can(request.user, "custom_theme_color", "edit")
+        )
         if isinstance(request.data.get("draft_config"), dict):
-            sf.draft_config = request.data["draft_config"]
+            incoming = dict(request.data["draft_config"])
+            existing = dict(sf.draft_config or {})
+            if not can_custom_name:
+                for key in ("storeName", "store_name"):
+                    if key in existing:
+                        incoming[key] = existing[key]
+                    else:
+                        incoming.pop(key, None)
+            if not can_custom_colors:
+                for key in ("primaryColor", "secondaryColor", "primary_color", "secondary_color"):
+                    if key in existing:
+                        incoming[key] = existing[key]
+                    else:
+                        incoming.pop(key, None)
+            sf.draft_config = incoming
         if request.data.get("active_theme") in {c[0] for c in StorefrontSettings.THEME_CHOICES}:
             sf.active_theme = request.data["active_theme"]
         sf.published_config = dict(sf.draft_config or {})

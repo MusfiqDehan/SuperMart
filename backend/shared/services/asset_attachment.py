@@ -51,8 +51,15 @@ class AssetAttachmentService:
             return schema_context(get_public_schema_name())
         return nullcontext()
 
+    _ALLOWED_PIL_FORMATS: dict[str, tuple[str, str]] = {
+        "PNG": (".png", "image/png"),
+        "JPEG": (".jpg", "image/jpeg"),
+        "WEBP": (".webp", "image/webp"),
+        "GIF": (".gif", "image/gif"),
+    }
+
     @staticmethod
-    def _validate_image_file(uploaded_file: Any) -> None:
+    def _validate_image_file(uploaded_file: Any) -> tuple[str, str]:
         mime_type = getattr(uploaded_file, "content_type", "") or ""
         if infer_asset_type(mime_type) != AssetType.IMAGE:
             raise AssetAttachmentError("File must be an image.")
@@ -64,20 +71,33 @@ class AssetAttachmentService:
         if size > MAX_IMAGE_UPLOAD_BYTES:
             raise AssetAttachmentError("Image exceeds maximum upload size.")
 
-        # Re-decode with Pillow: the client-supplied Content-Type is trivially
-        # spoofed, and a renamed HTML/JS payload would otherwise be stored (and
-        # later served) as an image.
+        # Re-decode with Pillow: the client-supplied Content-Type and filename
+        # extension are trivially spoofed, so derive both canonical extension
+        # and MIME type strictly from Pillow's detected raster format.
         uploaded_file.seek(0)
         try:
             from PIL import Image
 
-            Image.open(uploaded_file).verify()
+            img = Image.open(uploaded_file)
+            detected_format = (img.format or "").upper()
+            img.verify()
         except Exception as exc:
             raise AssetAttachmentError(
                 "File is not a valid image."
             ) from exc
         finally:
             uploaded_file.seek(0)
+
+        canonical = AssetAttachmentService._ALLOWED_PIL_FORMATS.get(detected_format)
+        if canonical is None:
+            raise AssetAttachmentError("Unsupported image format.")
+        ext, canonical_mime = canonical
+        # Rewrite the uploaded filename extension to the canonical raster suffix
+        # so storage never preserves client-supplied .html/.svg extensions.
+        orig_name = getattr(uploaded_file, "name", "upload") or "upload"
+        stem = orig_name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1].rsplit(".", 1)[0] or "upload"
+        uploaded_file.name = f"{stem}{ext}"
+        return ext, canonical_mime
 
     @staticmethod
     def get_primary_asset(*, parent: Any, role: str, field_name: str) -> Asset | None:
@@ -102,12 +122,12 @@ class AssetAttachmentService:
     @staticmethod
     def upload_standalone_image(*, file: Any, actor: Any | None = None) -> Asset:
         """Persist an uploaded image as an Asset without an AssetRelation parent."""
-        AssetAttachmentService._validate_image_file(file)
-        mime_type = getattr(file, "content_type", "") or "application/octet-stream"
+        original_filename = getattr(file, "name", "upload")
+        _, canonical_mime = AssetAttachmentService._validate_image_file(file)
         asset = Asset(
             file=file,
-            original_filename=getattr(file, "name", "upload"),
-            mime_type=mime_type,
+            original_filename=original_filename,
+            mime_type=canonical_mime,
             file_size=getattr(file, "size", 0) or 0,
             asset_type=AssetType.IMAGE,
         )
@@ -123,15 +143,14 @@ class AssetAttachmentService:
         field_name: str,
         actor: Any | None = None,
     ) -> AssetRelation:
-        AssetAttachmentService._validate_image_file(file)
-        mime_type = getattr(file, "content_type", "") or "application/octet-stream"
         original_filename = getattr(file, "name", "upload")
+        _, canonical_mime = AssetAttachmentService._validate_image_file(file)
 
         with AssetAttachmentService._schema_context_for(parent):
             asset = Asset(
                 file=file,
                 original_filename=original_filename,
-                mime_type=mime_type,
+                mime_type=canonical_mime,
                 file_size=getattr(file, "size", 0) or 0,
                 asset_type=AssetType.IMAGE,
             )

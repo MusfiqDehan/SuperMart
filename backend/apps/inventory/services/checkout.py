@@ -182,9 +182,34 @@ class CheckoutService:
             .first()
         )
         if existing:
+            if existing.branch_id != branch.id:
+                raise DomainAPIException(
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    user_message="Idempotency key already used in another branch.",
+                    status_code=409,
+                )
             return existing
 
+        if loyalty_points < 0:
+            raise DomainAPIException(
+                error_code=ErrorCode.VALIDATION_ERROR,
+                user_message="loyalty_points cannot be negative.",
+            )
+
         _validate_payment_methods(branch, payments)
+        for p in payments:
+            try:
+                p_amount = Decimal(str(p.get("amount")))
+            except Exception as exc:
+                raise DomainAPIException(
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    user_message="Payment amount must be numeric.",
+                ) from exc
+            if p_amount < Decimal("0"):
+                raise DomainAPIException(
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    user_message="Payment amount cannot be negative.",
+                )
 
         subtotal = Decimal("0")
         sale_lines: list[
@@ -203,19 +228,46 @@ class CheckoutService:
             assert_product_sellable(product)
             variant = entry.get("variant")
             package = entry.get("package")
-            qty = Decimal(str(entry["quantity"]))
+            if variant is not None and variant.product_id != product.id:
+                raise DomainAPIException(
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    user_message="Variant does not belong to product.",
+                )
+            if package is not None and package.product_id != product.id:
+                raise DomainAPIException(
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    user_message="Package does not belong to product.",
+                )
+            try:
+                qty = Decimal(str(entry["quantity"]))
+            except Exception as exc:
+                raise DomainAPIException(
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    user_message="Line quantity must be numeric.",
+                ) from exc
+            if qty <= Decimal("0"):
+                raise DomainAPIException(
+                    error_code=ErrorCode.VALIDATION_ERROR,
+                    user_message="Line quantity must be greater than zero.",
+                )
             if package:
-                unit_price = Decimal(str(entry.get("unit_price", product.price)))
+                pkg_price = getattr(package, "price", None)
+                if pkg_price is not None and Decimal(pkg_price) > 0:
+                    unit_price = Decimal(pkg_price)
+                else:
+                    unit_price = (
+                        Decimal(product.price) * Decimal(package.unit_quantity or 1)
+                    ).quantize(Decimal("0.01"))
                 stock_level = StockService.get_or_create_branch_package_stock(
                     branch=branch, product_package=package
                 )
             elif variant:
-                unit_price = Decimal(str(entry.get("unit_price", variant.price)))
+                unit_price = Decimal(variant.price if variant.price is not None else product.price)
                 stock_level = StockService.get_or_create_branch_stock(
                     branch=branch, product=product, variant=variant
                 )
             else:
-                unit_price = Decimal(str(entry.get("unit_price", product.price)))
+                unit_price = Decimal(product.price)
                 stock_level = StockService.get_or_create_branch_stock(
                     branch=branch, product=product, variant=variant
                 )
@@ -225,20 +277,26 @@ class CheckoutService:
                 (product, variant, package, qty, unit_price, stock_level)
             )
 
-        # Lock stock rows in pk order so concurrent multi-SKU carts cannot deadlock.
-        sale_lines.sort(key=lambda item: item[5].pk)
-        locked_lines = []
-        for product, variant, package, qty, unit_price, stock_level in sale_lines:
-            locked = StockLevel.objects.select_for_update().get(pk=stock_level.pk)
-            if locked.quantity < qty:
+        # Lock unique stock rows in pk order and aggregate total required qty
+        # across duplicate lines referencing the same StockLevel.
+        required_by_pk: dict = {}
+        for _, _, _, qty, _, stock_level in sale_lines:
+            required_by_pk[stock_level.pk] = (
+                required_by_pk.get(stock_level.pk, Decimal("0")) + qty
+            )
+        locked_map: dict = {}
+        for pk in sorted(required_by_pk.keys()):
+            locked = StockLevel.objects.select_for_update().get(pk=pk)
+            if locked.quantity < required_by_pk[pk]:
                 raise DomainAPIException(
                     error_code=ErrorCode.INSUFFICIENT_STOCK,
                     status_code=400,
                 )
-            locked_lines.append(
-                (product, variant, package, qty, unit_price, locked)
-            )
-        sale_lines = locked_lines
+            locked_map[pk] = locked
+        sale_lines = [
+            (product, variant, package, qty, unit_price, locked_map[stock_level.pk])
+            for product, variant, package, qty, unit_price, stock_level in sale_lines
+        ]
 
         discount_total = Decimal("0")
         coupon: Coupon | None = None
@@ -249,7 +307,7 @@ class CheckoutService:
 
         if coupon_code:
             coupon, coupon_discount = PromotionService.validate_coupon(
-                coupon_code, lock=True
+                coupon_code, lock=True, branch_id=branch.id
             )
             discount_total += min(
                 (
@@ -262,7 +320,7 @@ class CheckoutService:
 
         if voucher_code:
             voucher, voucher_discount = PromotionService.validate_voucher(
-                voucher_code, subtotal - discount_total, lock=True
+                voucher_code, max(Decimal("0"), subtotal - discount_total), lock=True
             )
             discount_total += voucher_discount
 
@@ -281,11 +339,13 @@ class CheckoutService:
             )
             discount_total += loyalty_discount
 
+        discount_total = min(subtotal, max(Decimal("0"), discount_total))
+        taxable = max(Decimal("0"), subtotal - discount_total)
         tax_rate = _effective_tax_rate(branch)
         tax = Decimal("0")
         if tax_rate is not None:
-            tax = ((subtotal - discount_total) * tax_rate).quantize(Decimal("0.01"))
-        total = max(Decimal("0"), subtotal - discount_total + tax)
+            tax = (taxable * tax_rate).quantize(Decimal("0.01"))
+        total = max(Decimal("0"), taxable + tax)
 
         payment_total = sum(Decimal(str(p["amount"])) for p in payments)
         if payment_total != total:

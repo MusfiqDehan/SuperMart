@@ -10,6 +10,14 @@ const INTERNAL_API_URL = (
   process.env.INTERNAL_API_URL || "http://localhost:8002"
 ).replace(/\/+$/, "");
 
+const SAFE_HOST_RE = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
+
+function sanitizeHostHeader(raw: string | null | undefined): string {
+  const first = (raw || "").split(",")[0]?.trim().toLowerCase() || "";
+  if (!first || !SAFE_HOST_RE.test(first)) return "localhost";
+  return first.split(":")[0] || "localhost";
+}
+
 const cachedInternalFetch = cache(
   async (
     url: string,
@@ -30,13 +38,18 @@ const cachedInternalFetch = cache(
       "ssr.api_fetch",
       { kind: SpanKind.CLIENT, attributes: { "http.request.method": "GET" } },
       async (span) => {
-        injectTraceHeaders(reqHeaders);
+        // Only inject per-request traceparent on uncached fetches so Next.js
+        // fetch Data Cache keys aren't busted on revalidate-enabled public calls.
+        if (revalidate === false) {
+          injectTraceHeaders(reqHeaders);
+        }
         try {
           const res = await fetch(url, {
             method: "GET",
             headers: reqHeaders,
             cache: revalidate === false ? "no-store" : "force-cache",
             next: typeof revalidate === "number" ? { revalidate } : undefined,
+            signal: AbortSignal.timeout(5_000),
           });
           span.setAttribute("http.response.status_code", res.status);
           const json = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
@@ -64,23 +77,20 @@ export async function serverApiGet<T>(
     hostOverride?: string;
   } = {}
 ): Promise<{ ok: boolean; status: number; data: T | null; message?: string }> {
-  const { revalidate = false, forwardAuth = true, hostOverride } = opts;
+  const { forwardAuth = true, hostOverride } = opts;
+  // Never cache authenticated responses across requests.
+  const effectiveRevalidate = forwardAuth ? false : (opts.revalidate ?? false);
   const clean = path.replace(/^\/+/, "");
   const [rawPath, qs] = clean.split("?");
   const withSlash = rawPath?.endsWith("/") ? rawPath : `${rawPath ?? ""}/`;
   const url = `${INTERNAL_API_URL}/api/v1/${withSlash}${qs ? `?${qs}` : ""}`;
 
   const incomingHeaders = await headers();
-  const host = (
+  const host = sanitizeHostHeader(
     hostOverride ||
-    incomingHeaders.get("x-supermart-host") ||
-    incomingHeaders.get("x-forwarded-host") ||
-    incomingHeaders.get("host") ||
-    "localhost"
-  )
-    .split(":")[0]
-    ?.trim()
-    .toLowerCase();
+      incomingHeaders.get("x-forwarded-host") ||
+      incomingHeaders.get("host")
+  );
 
   let cookieHeader = "";
   if (forwardAuth) {
@@ -91,7 +101,7 @@ export async function serverApiGet<T>(
       .join("; ");
   }
 
-  const res = await cachedInternalFetch(url, host || "localhost", cookieHeader, revalidate);
+  const res = await cachedInternalFetch(url, host, cookieHeader, effectiveRevalidate);
   return {
     ok: res.ok,
     status: res.status,

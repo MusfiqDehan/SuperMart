@@ -463,24 +463,45 @@ class POSCheckoutView(APIView):
             )
         customer = None
         if request.data.get("customer"):
-            customer = Customer.objects.filter(pk=request.data["customer"]).first()
+            customer_qs = Customer.objects.filter(pk=request.data["customer"])
+            customer = scope_queryset_by_branch_access(
+                customer_qs, request.user, branch_field="branch_id"
+            ).first()
+            if customer is None:
+                return error_response(
+                    message="Customer not found.",
+                    error_code=str(ErrorCode.NOT_FOUND),
+                    http_status=status.HTTP_404_NOT_FOUND,
+                )
         raw_lines = request.data.get("lines", [])
-        product_ids = [entry.get("product") for entry in raw_lines if entry.get("product")]
-        variant_ids = [entry.get("variant") for entry in raw_lines if entry.get("variant")]
-        package_ids = [entry.get("package") for entry in raw_lines if entry.get("package")]
+        if not isinstance(raw_lines, list) or not raw_lines:
+            return error_response(
+                message="At least one sale line is required.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        product_ids = [entry.get("product") for entry in raw_lines if isinstance(entry, dict) and entry.get("product")]
+        variant_ids = [entry.get("variant") for entry in raw_lines if isinstance(entry, dict) and entry.get("variant")]
+        package_ids = [entry.get("package") for entry in raw_lines if isinstance(entry, dict) and entry.get("package")]
         products = {
             str(item.id): item for item in Product.objects.filter(pk__in=product_ids)
         }
         variants = {
             str(item.id): item
-            for item in ProductVariant.objects.filter(pk__in=variant_ids)
+            for item in ProductVariant.objects.filter(pk__in=variant_ids, is_active=True)
         }
         packages = {
             str(item.id): item
-            for item in ProductPackage.objects.filter(pk__in=package_ids)
+            for item in ProductPackage.objects.filter(pk__in=package_ids, is_active=True)
         }
         lines = []
         for entry in raw_lines:
+            if not isinstance(entry, dict):
+                return error_response(
+                    message="Invalid sale line.",
+                    error_code=str(ErrorCode.VALIDATION_ERROR),
+                    http_status=status.HTTP_400_BAD_REQUEST,
+                )
             product = products.get(str(entry.get("product")))
             if product is None:
                 return error_response(
@@ -488,21 +509,51 @@ class POSCheckoutView(APIView):
                     error_code=str(ErrorCode.NOT_FOUND),
                     http_status=status.HTTP_404_NOT_FOUND,
                 )
-            variant = variants.get(str(entry["variant"])) if entry.get("variant") else None
-            package = packages.get(str(entry["package"])) if entry.get("package") else None
+            variant = None
+            if entry.get("variant"):
+                variant = variants.get(str(entry["variant"]))
+                if variant is None or variant.product_id != product.id:
+                    return error_response(
+                        message="Variant does not belong to the specified product.",
+                        error_code=str(ErrorCode.VALIDATION_ERROR),
+                        http_status=status.HTTP_400_BAD_REQUEST,
+                    )
+            package = None
+            if entry.get("package"):
+                package = packages.get(str(entry["package"]))
+                if package is None or package.product_id != product.id:
+                    return error_response(
+                        message="Package does not belong to the specified product.",
+                        error_code=str(ErrorCode.VALIDATION_ERROR),
+                        http_status=status.HTTP_400_BAD_REQUEST,
+                    )
+            # Authoritative catalog pricing: never accept arbitrary client unit_price overrides.
             lines.append(
                 {
                     "product": product,
                     "variant": variant,
                     "package": package,
                     "quantity": entry.get("quantity", 1),
-                    "unit_price": entry.get("unit_price", product.price),
                 }
             )
         payments = request.data.get("payments", [])
-        if not payments:
+        if not isinstance(payments, list) or not payments:
             return error_response(
                 message="At least one payment is required.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            loyalty_points = int(request.data.get("loyalty_points", 0) or 0)
+        except (TypeError, ValueError):
+            return error_response(
+                message="loyalty_points must be a non-negative integer.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
+        if loyalty_points < 0:
+            return error_response(
+                message="loyalty_points cannot be negative.",
                 error_code=str(ErrorCode.VALIDATION_ERROR),
                 http_status=status.HTTP_400_BAD_REQUEST,
             )
@@ -514,7 +565,7 @@ class POSCheckoutView(APIView):
             customer=customer,
             coupon_code=request.data.get("coupon_code"),
             voucher_code=request.data.get("voucher_code"),
-            loyalty_points=int(request.data.get("loyalty_points", 0)),
+            loyalty_points=loyalty_points,
             idempotency_key=request.data.get("idempotency_key"),
             notes=request.data.get("notes", ""),
         )

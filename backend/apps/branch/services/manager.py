@@ -30,9 +30,9 @@ def assign_branch_manager(branch: Branch, user) -> Branch:
     UserRole.objects.update_or_create(
         user_id=user.id,
         role=role,
+        branch=branch,
         defaults={
             "user_email": getattr(user, "email", "") or "",
-            "branch": branch,
         },
     )
     branch.manager = user

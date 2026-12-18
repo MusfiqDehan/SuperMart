@@ -42,3 +42,14 @@ SECURE_HSTS_PRELOAD = os.environ.get("SECURE_HSTS_PRELOAD", "false").lower() in 
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 X_FRAME_OPTIONS = "DENY"
+
+# Gate OpenAPI schema & Swagger UI in production to platform superadmins only.
+SPECTACULAR_SETTINGS["SERVE_PERMISSIONS"] = [  # noqa: F405
+    "apps.platform_owner.permissions.IsPlatformSuperAdmin",
+]
+
+# Reject dangerous CORS wildcard + credentials combination in production.
+if CORS_ALLOW_ALL_ORIGINS and CORS_ALLOW_CREDENTIALS:  # noqa: F405
+    raise ImproperlyConfigured(
+        "CORS_ALLOW_ALL_ORIGINS cannot be enabled alongside CORS_ALLOW_CREDENTIALS in production."
+    )

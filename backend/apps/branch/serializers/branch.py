@@ -60,6 +60,41 @@ class BranchSerializer(serializers.ModelSerializer):
         return manager
 
 
+class PublicBranchSerializer(serializers.ModelSerializer):
+    """Public storefront branch serializer (excludes internal financial/manager PII)."""
+
+    class Meta:
+        model = Branch
+        fields = [
+            "id",
+            "name",
+            "code",
+            "is_headquarters",
+            "address",
+            "city",
+            "location",
+            "description",
+            "phone_number",
+            "email",
+            "operating_hours",
+            "opening_time",
+            "closing_time",
+            "weekdays_hours",
+            "weekend_hours",
+            "opening_date",
+            "status",
+            "rating",
+            "image",
+            "homepage_image",
+            "website",
+            "show_on_homepage",
+            "is_flagship",
+            "display_order",
+            "is_active",
+        ]
+        read_only_fields = fields
+
+
 class BranchMinimalSerializer(serializers.ModelSerializer):
     class Meta:
         model = Branch

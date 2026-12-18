@@ -10,7 +10,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.views import APIView
 
-from apps.access.permissions import HasAnyFeaturePermission, HasFeaturePermission
+from apps.access.permissions import HasFeaturePermission
 from apps.access.services.permissions import user_can
 from apps.integrations.models import (
     MetaAutoReplyRule,
@@ -24,7 +24,6 @@ from apps.integrations.registry import (
     META_CHILD_SLUGS,
     SLUG_FACEBOOK_PAGE,
     SLUG_INSTAGRAM,
-    SLUG_META_SUITE,
     SLUG_THREADS,
     SLUG_WHATSAPP,
     get_plugin_permission_classes,
@@ -78,7 +77,6 @@ from apps.integrations.services.meta.whatsapp import (
     connect_whatsapp_account,
     create_whatsapp_template,
     disconnect_whatsapp_account,
-    execute_whatsapp_broadcast_campaign,
     get_whatsapp_live_preview,
     sync_whatsapp_templates,
     update_whatsapp_profile,
@@ -889,6 +887,31 @@ class MetaInboxThreadsView(APIView):
         return success_response(data={"items": [_serialize_thread(t) for t in qs[:100]]})
 
 
+_INBOX_CHANNEL_TO_SLUG = {
+    MetaConversationThread.CHANNEL_MESSENGER: SLUG_FACEBOOK_PAGE,
+    MetaConversationThread.CHANNEL_INSTAGRAM_DM: SLUG_INSTAGRAM,
+    MetaConversationThread.CHANNEL_WHATSAPP: SLUG_WHATSAPP,
+}
+
+
+def _check_thread_channel_permission(request, thread: MetaConversationThread, level: str):
+    from apps.access.services.permissions import user_can
+    from apps.integrations.services.gating import is_plugin_entitled_for_tenant
+
+    slug = _INBOX_CHANNEL_TO_SLUG.get(thread.channel)
+    if not slug:
+        return None
+    if not is_plugin_entitled_for_tenant(request.tenant, slug) or not user_can(
+        request.user, f"integration_{slug}", level
+    ):
+        return error_response(
+            message="You do not have permission for this messaging channel.",
+            error_code=str(ErrorCode.PERMISSION_DENIED),
+            http_status=status.HTTP_403_FORBIDDEN,
+        )
+    return None
+
+
 class MetaInboxThreadDetailView(APIView):
     permission_classes = [
         HasFeaturePermission.require("integrations", "edit"),
@@ -904,6 +927,9 @@ class MetaInboxThreadDetailView(APIView):
                 error_code=str(ErrorCode.NOT_FOUND),
                 http_status=status.HTTP_404_NOT_FOUND,
             )
+        denied = _check_thread_channel_permission(request, thread, "edit")
+        if denied is not None:
+            return denied
         new_status = str((request.data or {}).get("status") or "").strip()
         if new_status in (
             MetaConversationThread.STATUS_OPEN,
@@ -931,7 +957,12 @@ class MetaInboxMessagesView(APIView):
                 error_code=str(ErrorCode.NOT_FOUND),
                 http_status=status.HTTP_404_NOT_FOUND,
             )
-        if thread.unread_count > 0:
+        denied = _check_thread_channel_permission(request, thread, "view")
+        if denied is not None:
+            return denied
+        if thread.unread_count > 0 and not getattr(
+            getattr(request, "tenant", None), "is_read_only", False
+        ):
             thread.unread_count = 0
             thread.save(update_fields=["unread_count", "updated_at"])
         msgs = list(thread.messages.order_by("sent_at")[:200])
@@ -951,6 +982,9 @@ class MetaInboxMessagesView(APIView):
                 error_code=str(ErrorCode.NOT_FOUND),
                 http_status=status.HTTP_404_NOT_FOUND,
             )
+        denied = _check_thread_channel_permission(request, thread, "edit")
+        if denied is not None:
+            return denied
         text = str((request.data or {}).get("text") or "").strip()
         try:
             msg = send_inbox_reply(
@@ -1175,19 +1209,42 @@ class WhatsAppCampaignSendView(APIView):
     def get_permissions(self):
         return get_plugin_permission_classes(SLUG_WHATSAPP, "edit")
 
-    @extend_schema(tags=["Integrations - Meta Studio"], summary="Execute a WhatsApp broadcast campaign")
+    @extend_schema(tags=["Integrations - Meta Studio"], summary="Queue a WhatsApp broadcast campaign for asynchronous dispatch")
     def post(self, request, pk):
-        try:
-            campaign = execute_whatsapp_broadcast_campaign(
-                tenant=request.tenant, campaign_id=pk
+        from django.db import transaction
+        from apps.integrations.tasks import dispatch_whatsapp_broadcast_campaign
+
+        with transaction.atomic():
+            campaign = (
+                WhatsAppBroadcastCampaign.objects.select_for_update()
+                .filter(pk=pk)
+                .first()
             )
-        except Exception as exc:
-            return error_response(
-                message=str(exc),
-                error_code=str(ErrorCode.VALIDATION_ERROR),
-                http_status=status.HTTP_400_BAD_REQUEST,
+            if campaign is None:
+                return error_response(
+                    message="Broadcast campaign not found.",
+                    error_code=str(ErrorCode.NOT_FOUND),
+                    http_status=status.HTTP_404_NOT_FOUND,
+                )
+            if campaign.status not in (
+                WhatsAppBroadcastCampaign.STATUS_DRAFT,
+                WhatsAppBroadcastCampaign.STATUS_SCHEDULED,
+            ):
+                return error_response(
+                    message=f"Campaign is already in '{campaign.status}' status.",
+                    error_code=str(ErrorCode.VALIDATION_ERROR),
+                    http_status=status.HTTP_400_BAD_REQUEST,
+                )
+            campaign.status = WhatsAppBroadcastCampaign.STATUS_SENDING
+            campaign.save(update_fields=["status", "updated_at"])
+            schema_name = getattr(request.tenant, "schema_name", "")
+            transaction.on_commit(
+                lambda: dispatch_whatsapp_broadcast_campaign.delay(
+                    schema_name, str(campaign.id)
+                )
             )
         return success_response(
             data=_serialize_wa_campaign(campaign),
-            message=f"Broadcast finished: {campaign.sent_count} sent, {campaign.failed_count} failed.",
+            message="Broadcast campaign queued for asynchronous delivery.",
+            http_status=status.HTTP_202_ACCEPTED,
         )

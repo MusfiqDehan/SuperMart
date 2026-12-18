@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { DataTableColumnDef as ColumnDef } from "@/components/dashboard/data-table";
 import { toast } from "sonner";
 import { Edit, Plus, Trash2 } from "lucide-react";
 import { productsApi, type ProductRecord } from "@/lib/api/modules/products.api";
@@ -18,22 +18,24 @@ import { TenantPermissionGate } from "@/components/dashboard/permission-gate";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { formatMoney } from "@/lib/utils/format";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 
 export default function TenantProductsPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const pager = useCursorPagination(10);
   const [deleteTarget, setDeleteTarget] = useState<ProductRecord | null>(null);
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: queryKeys.inventory.products({
-      search,
+      search: debouncedSearch,
       cursor: pager.cursor,
       page_size: pager.pageSize,
     }),
     queryFn: () =>
       productsApi.list({
-        search: search || undefined,
+        search: debouncedSearch || undefined,
         cursor: pager.cursor,
         page_size: pager.pageSize,
       }),

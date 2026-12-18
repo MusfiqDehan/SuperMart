@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Bell, BellOff, Smartphone } from "lucide-react";
 import { storefrontApi } from "@/lib/api/modules/storefront.api";
 import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/errors";
 import { subscribeToWebPush, unsubscribeFromWebPush } from "@/lib/pwa/push";
+import { clearPrivateCachesOnLogout } from "@/lib/pwa/register-sw";
 import { PwaInstallButton } from "@/components/pwa/install-prompt";
 import { useStorefrontContext } from "@/components/storefront/storefront-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +20,7 @@ import { Label } from "@/components/ui/label";
 
 export default function CustomerProfilePage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { config, pwaInstallable } = useStorefrontContext();
   const { data: me, isError } = useQuery({
     queryKey: queryKeys.ecommerce.me,
@@ -88,6 +90,8 @@ export default function CustomerProfilePage() {
             variant="ghost"
             onClick={async () => {
               await storefrontApi.logoutCustomer().catch(() => {});
+              await clearPrivateCachesOnLogout();
+              queryClient.clear();
               router.push("/");
             }}
           >

@@ -44,7 +44,7 @@ export function StorefrontShell({
   children: ReactNode;
 }) {
   const [config, setConfig] = useState<StorefrontConfig>(initialConfig);
-  const { items, replaceFromServer } = useStorefrontCartStore();
+  const replaceFromServer = useStorefrontCartStore((s) => s.replaceFromServer);
 
   // Support Visual Builder postMessage live updates & ?themePreview= query param
   useEffect(() => {
@@ -67,13 +67,15 @@ export function StorefrontShell({
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  // Offline-to-online cart synchronization
+  // Offline-to-online cart synchronization (reads store snapshot on demand so
+  // cart mutations do not re-render the entire storefront shell tree).
   useEffect(() => {
     const handleOnline = async () => {
-      if (items.length === 0) return;
+      const currentItems = useStorefrontCartStore.getState().items;
+      if (currentItems.length === 0) return;
       try {
         const res = await storefrontApi.syncOfflineCart(
-          items.map((i) => ({
+          currentItems.map((i) => ({
             product_id: i.productId,
             variant_id: i.variantId ?? null,
             quantity: i.quantity,
@@ -106,14 +108,19 @@ export function StorefrontShell({
     };
     window.addEventListener("online", handleOnline);
     return () => window.removeEventListener("online", handleOnline);
-  }, [items, replaceFromServer]);
+  }, [replaceFromServer]);
+
+  const contextValue = useMemo(
+    () => ({ config, categories, pwaInstallable }),
+    [config, categories, pwaInstallable]
+  );
 
   const theme = useMemo(() => getThemeDefinition(config.activeTheme), [config.activeTheme]);
   const Header = theme.Header;
   const Footer = theme.Footer;
 
   return (
-    <StorefrontContext.Provider value={{ config, categories, pwaInstallable }}>
+    <StorefrontContext.Provider value={contextValue}>
       <BrandThemeSync
         primaryColor={config.primaryColor}
         secondaryColor={config.secondaryColor}

@@ -110,6 +110,8 @@ class AdminEcommerceOrdersView(APIView):
             qs = qs.filter(status=status_filter)
         search = (request.query_params.get("search") or "").strip()
         if search:
+            from django.db.models import Q
+
             qs = qs.filter(
                 Q(order_number__icontains=search)
                 | Q(email__icontains=search)
@@ -171,6 +173,21 @@ class AdminEcommerceOrderDetailView(APIView):
             )
         previous_status = order.status
         next_status = request.data.get("status")
+        terminal_statuses = {
+            EcommerceOrder.STATUS_CANCELLED,
+            EcommerceOrder.STATUS_EXPIRED,
+            EcommerceOrder.STATUS_FULFILLED,
+        }
+        if (
+            next_status
+            and next_status != previous_status
+            and previous_status in terminal_statuses
+        ):
+            return error_response(
+                message=f"Cannot transition order from '{previous_status}' to '{next_status}'.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=status.HTTP_400_BAD_REQUEST,
+            )
         if next_status == EcommerceOrder.STATUS_CANCELLED:
             release_order_stock(order, note="Cancelled by admin")
             order.status = EcommerceOrder.STATUS_CANCELLED
@@ -295,8 +312,10 @@ class AdminEcommerceCartsView(APIView):
     permission_classes = [HasFeaturePermission.require("ecommerce_cart", "view")]
 
     def get(self, request):
+        from django.db.models import Count
+
         carts = scope_ecommerce_admin_queryset(
-            Cart.objects.prefetch_related("items"),
+            Cart.objects.annotate(item_count=Count("items")),
             request.user,
             branch_field="account__customer__branch_id",
             include_unscoped_storefront=True,
@@ -306,7 +325,7 @@ class AdminEcommerceCartsView(APIView):
                 {
                     "id": str(c.id),
                     "kind": c.kind,
-                    "item_count": c.items.count(),
+                    "item_count": c.item_count,
                     "updated_at": c.updated_at.isoformat(),
                 }
                 for c in carts
@@ -318,8 +337,10 @@ class AdminEcommerceWishlistsView(APIView):
     permission_classes = [HasFeaturePermission.require("ecommerce_wishlist", "view")]
 
     def get(self, request):
+        from django.db.models import Count
+
         wishlists = scope_ecommerce_admin_queryset(
-            Wishlist.objects.prefetch_related("items"),
+            Wishlist.objects.annotate(item_count=Count("items")),
             request.user,
             branch_field="account__customer__branch_id",
             include_unscoped_storefront=True,
@@ -329,7 +350,7 @@ class AdminEcommerceWishlistsView(APIView):
                 {
                     "id": str(w.id),
                     "account_id": str(w.account_id),
-                    "item_count": w.items.count(),
+                    "item_count": w.item_count,
                 }
                 for w in wishlists
             ]

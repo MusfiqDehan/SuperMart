@@ -298,12 +298,19 @@ class StorefrontCatalogView(APIView):
         qs = qs.order_by(*order_map.get(ordering, ("-created_at", "-pk")))
         from shared.pagination import CursorPagination
 
+        from decimal import Decimal
+        from apps.ecommerce.services.catalog import bulk_branch_stock_map
+
         paginator = CursorPagination()
         page = paginator.paginate_queryset(qs, request, view=self)
-        items = page if page is not None else list(qs[:60])
+        items = list(page) if page is not None else list(qs[:60])
+        stock_map = bulk_branch_stock_map(items)
         pagination = paginator.get_pagination_metadata() if page is not None else None
         return list_success_response(
-            items=[serialize_product(p) for p in items],
+            items=[
+                serialize_product(p, stock_qty=stock_map.get(p.id, Decimal("0")))
+                for p in items
+            ],
             pagination=pagination,
         )
 
@@ -392,7 +399,6 @@ class StorefrontCartView(APIView):
     authentication_classes = []
 
     def _cart(self, request):
-        from apps.ecommerce.auth import StorefrontCustomerAuthentication
 
         account = get_account_from_request(request)
         return get_or_create_cart(
@@ -436,12 +442,28 @@ class StorefrontCartView(APIView):
         package = None
         if serializer.validated_data.get("variant_id"):
             variant = ProductVariant.objects.filter(
-                pk=serializer.validated_data["variant_id"]
+                pk=serializer.validated_data["variant_id"],
+                product=product,
+                is_active=True,
             ).first()
+            if variant is None:
+                return error_response(
+                    message="Variant not found for this product.",
+                    error_code=str(ErrorCode.VALIDATION_ERROR),
+                    http_status=400,
+                )
         if serializer.validated_data.get("package_id"):
             package = ProductPackage.objects.filter(
-                pk=serializer.validated_data["package_id"]
+                pk=serializer.validated_data["package_id"],
+                product=product,
+                is_active=True,
             ).first()
+            if package is None:
+                return error_response(
+                    message="Package not found for this product.",
+                    error_code=str(ErrorCode.VALIDATION_ERROR),
+                    http_status=400,
+                )
         cart, new_cookie = self._cart(request)
         add_item(
             cart,
@@ -473,20 +495,32 @@ class StorefrontCartView(APIView):
                 error_code=str(ErrorCode.PRODUCT_NOT_FOUND),
                 http_status=404,
             )
-        variant = (
-            ProductVariant.objects.filter(
-                pk=serializer.validated_data["variant_id"]
+        variant = None
+        if serializer.validated_data.get("variant_id"):
+            variant = ProductVariant.objects.filter(
+                pk=serializer.validated_data["variant_id"],
+                product=product,
+                is_active=True,
             ).first()
-            if serializer.validated_data.get("variant_id")
-            else None
-        )
-        package = (
-            ProductPackage.objects.filter(
-                pk=serializer.validated_data["package_id"]
+            if variant is None:
+                return error_response(
+                    message="Variant not found for this product.",
+                    error_code=str(ErrorCode.VALIDATION_ERROR),
+                    http_status=400,
+                )
+        package = None
+        if serializer.validated_data.get("package_id"):
+            package = ProductPackage.objects.filter(
+                pk=serializer.validated_data["package_id"],
+                product=product,
+                is_active=True,
             ).first()
-            if serializer.validated_data.get("package_id")
-            else None
-        )
+            if package is None:
+                return error_response(
+                    message="Package not found for this product.",
+                    error_code=str(ErrorCode.VALIDATION_ERROR),
+                    http_status=400,
+                )
         cart, new_cookie = self._cart(request)
         update_item_quantity(
             cart,
@@ -663,6 +697,12 @@ class StorefrontAuthRegisterView(APIView):
                 error_code=str(ErrorCode.VALIDATION_ERROR),
                 http_status=400,
             )
+        if len(password) < 8:
+            return error_response(
+                message="Password must be at least 8 characters.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=400,
+            )
         try:
             account = register_customer(
                 email=email, password=password, name=name, phone=phone
@@ -731,6 +771,16 @@ class StorefrontAuthLogoutView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
+        from apps.ecommerce.auth import CUSTOMER_SESSION_COOKIE, hash_token
+        from apps.ecommerce.models import CustomerSession
+
+        raw_token = (
+            request.COOKIES.get(CUSTOMER_SESSION_COOKIE)
+            or request.META.get("HTTP_X_STORE_SESSION")
+            or ""
+        ).strip()
+        if raw_token:
+            CustomerSession.objects.filter(token_hash=hash_token(raw_token)).delete()
         response = success_response(data={}, message="Signed out.")
         clear_customer_session_cookie(response)
         return response
@@ -829,14 +879,26 @@ class StorefrontWishlistView(APIView):
                 error_code=str(ErrorCode.AUTHENTICATION_REQUIRED),
                 http_status=401,
             )
+        from decimal import Decimal
+        from apps.ecommerce.services.catalog import bulk_branch_stock_map
+
         wishlist, _ = Wishlist.objects.get_or_create(account=account, defaults={"is_published": True})
-        items = wishlist.items.select_related("product")
+        items = list(
+            wishlist.items.filter(product__is_active=True, product__is_published=True)
+            .select_related("product__category")
+            .order_by("-created_at")[:100]
+        )
+        stock_map = bulk_branch_stock_map([i.product for i in items])
         return success_response(
             data={
                 "items": [
                     {
                         "id": str(i.id),
-                        "product": serialize_product(i.product, include_variants=False),
+                        "product": serialize_product(
+                            i.product,
+                            include_variants=False,
+                            stock_qty=stock_map.get(i.product_id, Decimal("0")),
+                        ),
                     }
                     for i in items
                 ]
@@ -851,7 +913,7 @@ class StorefrontWishlistView(APIView):
                 error_code=str(ErrorCode.AUTHENTICATION_REQUIRED),
                 http_status=401,
             )
-        product = Product.objects.filter(pk=request.data.get("product_id")).first()
+        product = published_products().filter(pk=request.data.get("product_id")).first()
         if product is None:
             return error_response(
                 message="Product not found.",
@@ -915,7 +977,7 @@ class StorefrontReviewView(APIView):
         serializer = ReviewWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        product = Product.objects.filter(pk=data["product_id"]).first()
+        product = published_products().filter(pk=data["product_id"]).first()
         if product is None:
             return error_response(
                 message="Product not found.",

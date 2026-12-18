@@ -78,7 +78,11 @@ export default function StorefrontThemesGalleryPage() {
                         "Apply Theme"
                       )}
                     </Button>
-                    <Link href={`/?themePreview=${theme.key}`} target="_blank">
+                    <Link
+                      href={`/?themePreview=${theme.key}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
                       <Button size="sm" variant="outline" className="gap-1.5">
                         Preview <ExternalLink className="h-3.5 w-3.5" />
                       </Button>

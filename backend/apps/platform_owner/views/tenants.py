@@ -38,6 +38,7 @@ from shared.views import ModelCRUDView
     },
 )
 class PlatformTenantListView(ModelCRUDView):
+    http_method_names = ["get", "head", "options"]
     permission_classes = [
         IsPlatformFeaturePermission.require("platform.tenants", "view")
     ]

@@ -10,12 +10,21 @@ import { SwUpdateBanner } from "@/components/pwa/sw-update-banner";
 import { WebVitalsReporter } from "@/components/observability/WebVitalsReporter";
 import { PwaInstallProvider } from "@/lib/pwa/use-pwa-install";
 import { tenantsApi } from "@/lib/api/modules/tenants.api";
+import { classifyHost } from "@/lib/tenant/host";
 import { applyBrandPaletteToDocument } from "@/lib/theme/brand-palette";
 
 const BRAND_STORAGE_KEY = "supermart_platform_brand_colors";
 
 function PlatformBrandBootstrap() {
   React.useEffect(() => {
+    // Tenant subdomains & custom domains SSR their own brand palette;
+    // avoid firing a redundant platform branding fetch or flashing platform colors.
+    if (
+      typeof window !== "undefined" &&
+      classifyHost(window.location.host).kind !== "apex"
+    ) {
+      return;
+    }
     let active = true;
     try {
       const cached = window.sessionStorage.getItem(BRAND_STORAGE_KEY);

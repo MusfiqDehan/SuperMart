@@ -18,9 +18,19 @@ class PlatformPermissionService:
     def is_superadmin(user) -> bool:
         if not (user and user.is_authenticated):
             return False
-        return PlatformUserRole.objects.filter(
+        if getattr(user, "tenant_id", None) is not None:
+            return False
+        cached = getattr(user, "_cached_is_platform_superadmin", None)
+        if cached is not None:
+            return bool(cached)
+        result = PlatformUserRole.objects.filter(
             user=user, role__slug="superadmin"
         ).exists()
+        try:
+            setattr(user, "_cached_is_platform_superadmin", result)
+        except Exception:
+            pass
+        return result
 
     @staticmethod
     def _compute_permission_map(user) -> dict[str, str]:

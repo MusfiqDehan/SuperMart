@@ -47,16 +47,17 @@ def http_request_json(
         method=method.upper(),
         headers=req_headers,
     )
+    max_response_bytes = 2 * 1024 * 1024  # 2 MiB cap
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            raw = response.read().decode("utf-8", errors="replace")
+            raw = response.read(max_response_bytes).decode("utf-8", errors="replace")
             status_code = getattr(response, "status", 200)
             parsed = _safe_parse_json(raw)
             return status_code, parsed
     except urllib.error.HTTPError as exc:
         raw = ""
         try:
-            raw = exc.read().decode("utf-8", errors="replace")
+            raw = exc.read(max_response_bytes).decode("utf-8", errors="replace")
         except Exception:
             pass
         parsed = _safe_parse_json(raw)

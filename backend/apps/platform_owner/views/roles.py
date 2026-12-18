@@ -13,10 +13,12 @@ from apps.tenancy.constants import PLATFORM_MODULES
 from apps.tenancy.models import (
     PlatformRole,
     PlatformRolePermission,
+    PlatformUserRole,
 )
 from apps.tenancy.models.constants import PERMISSION_LEVEL_CHOICES
 from apps.tenancy.permissions import IsPlatformFeaturePermission
 from apps.tenancy.services.audit import TenantAuditService
+from apps.tenancy.services.platform_permissions import PlatformPermissionService
 from shared.cache.helpers import invalidate_platform_role_permissions
 from shared.responses import error_response, success_response
 from shared.responses.error_codes import ErrorCode
@@ -241,6 +243,32 @@ class PlatformRolePermissionsView(APIView):
                 entry["module_key"]: entry["permission_level"]
                 for entry in serializer.validated_data
             }
+            if not PlatformPermissionService.is_superadmin(request.user):
+                actor_role_ids = set(
+                    PlatformUserRole.objects.filter(user=request.user).values_list(
+                        "role_id", flat=True
+                    )
+                )
+                if role.id in actor_role_ids:
+                    return error_response(
+                        message="You cannot modify permissions for your own role.",
+                        error_code=str(ErrorCode.PERMISSION_DENIED),
+                        http_status=status.HTTP_403_FORBIDDEN,
+                    )
+                level_rank = {"none": 0, "view": 1, "edit": 2, "full": 3}
+                actor_map = PlatformPermissionService.get_permission_map(request.user)
+                for module_key, level in wanted.items():
+                    if level_rank.get(level, 0) > level_rank.get(
+                        actor_map.get(module_key, "none"), 0
+                    ):
+                        return error_response(
+                            message=(
+                                f"Cannot grant higher permission than you hold for "
+                                f"'{module_key}'."
+                            ),
+                            error_code=str(ErrorCode.PERMISSION_DENIED),
+                            http_status=status.HTTP_403_FORBIDDEN,
+                        )
             with transaction.atomic():
                 existing = {
                     p.module_key: p

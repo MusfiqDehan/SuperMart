@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { DataTableColumnDef as ColumnDef } from "@/components/dashboard/data-table";
 import { Eye } from "lucide-react";
 import { platformApi } from "@/lib/api/modules/platform.api";
 import { queryKeys } from "@/lib/api/query-keys";

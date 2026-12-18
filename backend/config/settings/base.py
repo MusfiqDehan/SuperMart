@@ -171,16 +171,16 @@ TAURI_DESKTOP_CORS_ORIGIN_REGEXES = [
     r"^https?://tauri\.localhost$",
 ]
 
+TENANT_ROOT_DOMAIN = (
+    os.environ.get("TENANT_ROOT_DOMAIN", "supermart.musfiqdehan.com").strip().lower()
+)
+
 if _cors_allowed_origin_regexes:
     CORS_ALLOWED_ORIGIN_REGEXES = (
         _cors_allowed_origin_regexes + TAURI_DESKTOP_CORS_ORIGIN_REGEXES
     )
 elif not DEBUG:
-    root_domain = (
-        os.environ.get("TENANT_ROOT_DOMAIN", "supermart.musfiqdehan.com")
-        .strip()
-        .replace(".", r"\.")
-    )
+    root_domain = TENANT_ROOT_DOMAIN.replace(".", r"\.")
     CORS_ALLOWED_ORIGIN_REGEXES = [
         rf"^https://([a-z0-9-]+\.)?{root_domain}$",
         *TAURI_DESKTOP_CORS_ORIGIN_REGEXES,
@@ -484,7 +484,11 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "API documentation for the SuperMart Point of Sale SaaS platform",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
-    "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
+    "SERVE_PERMISSIONS": (
+        ["rest_framework.permissions.AllowAny"]
+        if DEBUG
+        else ["apps.platform_owner.permissions.IsPlatformSuperAdmin"]
+    ),
     "SERVE_URLCONF": ["config.public_urls", "config.urls"],
     "COMPONENT_SPLIT_REQUEST": True,
     "SCHEMA_PATH_PREFIX": r"/api/v1",

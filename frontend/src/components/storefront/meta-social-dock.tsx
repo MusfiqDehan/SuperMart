@@ -1,8 +1,45 @@
 "use client";
 
 import { useState } from "react";
-import { AtSign, ExternalLink, Facebook, Instagram, MessageCircle, X } from "lucide-react";
+import { AtSign, ExternalLink, MessageCircle, X } from "lucide-react";
 import type { StorefrontSocialDock } from "@/themes/schema";
+import { sanitizeExternalUrl } from "@/lib/security/sanitize-url";
+
+function FacebookIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+    </svg>
+  );
+}
+
+function InstagramIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+    </svg>
+  );
+}
 
 const DEFAULT_CHANNEL_STYLE = {
   bg: "bg-[#25D366] text-white",
@@ -20,13 +57,13 @@ const CHANNEL_STYLE: Record<
     bg: "bg-[#1877F2] text-white",
     hover: "hover:bg-[#1565D8]",
     badge: "Messenger",
-    icon: Facebook,
+    icon: FacebookIcon,
   },
   instagram: {
     bg: "bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF] text-white",
     hover: "hover:opacity-95",
     badge: "Instagram",
-    icon: Instagram,
+    icon: InstagramIcon,
   },
   threads: {
     bg: "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-950",
@@ -39,7 +76,15 @@ const CHANNEL_STYLE: Record<
 export function MetaSocialDock({ dock }: { dock?: StorefrontSocialDock | null }) {
   const [open, setOpen] = useState(false);
 
-  const items = dock?.enabled && Array.isArray(dock.items) ? dock.items.filter((i) => i.url) : [];
+  const items =
+    dock?.enabled && Array.isArray(dock.items)
+      ? dock.items
+          .map((i) => {
+            const safeUrl = sanitizeExternalUrl(i.url);
+            return safeUrl ? { ...i, url: safeUrl } : null;
+          })
+          .filter((i): i is NonNullable<typeof i> => i !== null)
+      : [];
   if (items.length === 0) return null;
 
   // Single-channel fast path: render one sleek direct CTA pill

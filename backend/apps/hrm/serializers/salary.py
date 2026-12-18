@@ -1,5 +1,12 @@
 from rest_framework import serializers
 from apps.hrm.models import EmployeeSalary, Payslip
+from shared.tenancy.helpers import assert_user_branch_access
+
+
+def _assert_employee_branch_access(context: dict, employee) -> None:
+    request = (context or {}).get("request")
+    if request is not None and employee is not None:
+        assert_user_branch_access(request.user, employee.branch_id)
 
 
 class EmployeeSalarySerializer(serializers.ModelSerializer):
@@ -32,6 +39,10 @@ class EmployeeSalarySerializer(serializers.ModelSerializer):
 
     def validate(self, data):
         instance = getattr(self, "instance", None)
+        employee = data.get("employee", instance.employee if instance is not None else None)
+        _assert_employee_branch_access(self.context, employee)
+        if instance is not None and "employee" in data and data["employee"] != instance.employee:
+            _assert_employee_branch_access(self.context, instance.employee)
         basic = data.get(
             "basic_salary",
             instance.basic_salary if instance is not None else 0,
@@ -61,3 +72,10 @@ class PayslipSerializer(serializers.ModelSerializer):
             "generated_at",
         ]
         read_only_fields = ["id", "generated_at"]
+
+    def validate(self, data):
+        instance = getattr(self, "instance", None)
+        salary = data.get("salary", instance.salary if instance is not None else None)
+        if salary is not None:
+            _assert_employee_branch_access(self.context, salary.employee)
+        return data

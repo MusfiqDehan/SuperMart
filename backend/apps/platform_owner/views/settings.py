@@ -39,14 +39,15 @@ from shared.views import ModelCRUDView
     },
 )
 class PlatformSettingsView(ModelCRUDView):
+    http_method_names = ["get", "patch", "head", "options"]
     queryset = PlatformSettings.objects.all()
     serializer_class = PlatformSettingsSerializer
     pagination_class = None
 
     def get_permissions(self):
-        if self.request.method == "PATCH":
-            return [IsPlatformFeaturePermission.require("platform.settings", "edit")()]
-        return [IsPlatformFeaturePermission.require("platform.settings", "view")()]
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [IsPlatformFeaturePermission.require("platform.settings", "view")()]
+        return [IsPlatformFeaturePermission.require("platform.settings", "edit")()]
 
     def get_object(self):
         return PlatformSettings.get_solo()

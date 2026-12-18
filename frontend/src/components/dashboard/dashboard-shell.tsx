@@ -83,12 +83,10 @@ export function DashboardShell({
 }) {
   const resolvedBrandName = brandName ?? brandTitle ?? "SuperMart";
   const pathname = usePathname();
-  const {
-    sidebarCollapsed,
-    toggleSidebar,
-    mobileNavOpen,
-    setMobileNavOpen,
-  } = useUiStore();
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useUiStore((s) => s.toggleSidebar);
+  const mobileNavOpen = useUiStore((s) => s.mobileNavOpen);
+  const setMobileNavOpen = useUiStore((s) => s.setMobileNavOpen);
 
   const renderNav = (collapsed: boolean, onNavigate?: () => void) => (
     <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto px-2.5 py-3 space-y-5">

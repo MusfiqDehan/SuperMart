@@ -5,12 +5,12 @@ const BYPASS_PREFIXES = [
   "/_next",
   "/healthz",
   "/auth-handoff",
-  "/tenant",
   "/api",
   "/monitoring",
   "/media",
   "/layers",
   "/icons",
+  "/og",
   "/themes",
   "/sw.js",
   "/manifest.webmanifest",
@@ -30,15 +30,36 @@ const TENANT_ADMIN_PREFIXES = [
   "/invite",
 ];
 
-export function middleware(request: NextRequest) {
+function stripInternalHeaders(headers: Headers): Headers {
+  const cleaned = new Headers(headers);
+  cleaned.delete("x-supermart-host");
+  cleaned.delete("x-supermart-subdomain");
+  cleaned.delete("x-supermart-custom-domain");
+  return cleaned;
+}
+
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (BYPASS_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) {
-    return NextResponse.next();
+  // Block direct external access to internal App Router rewrite segments.
+  if (pathname === "/tenant" || pathname.startsWith("/tenant/")) {
+    return new NextResponse(null, { status: 404 });
   }
 
+  const requestHeaders = stripInternalHeaders(request.headers);
+
+  if (
+    BYPASS_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    )
+  ) {
+    return NextResponse.next({ request: { headers: requestHeaders } });
+  }
+
+  const rawForwardedHost = request.headers.get("x-forwarded-host");
   const hostHeader =
-    request.headers.get("x-forwarded-host") || request.headers.get("host");
+    (rawForwardedHost ? rawForwardedHost.split(",")[0]?.trim() : null) ||
+    request.headers.get("host");
   const classification = classifyHost(hostHeader);
 
   if (classification.kind === "apex") {
@@ -49,7 +70,7 @@ export function middleware(request: NextRequest) {
       url.searchParams.set("next", pathname);
       return NextResponse.redirect(url);
     }
-    return NextResponse.next();
+    return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
   // Tenant subdomain (*.supermart.musfiqdehan.com / *.localhost) or verified custom domain
@@ -61,10 +82,10 @@ export function middleware(request: NextRequest) {
   if (isTenantAdminRoute) {
     url.pathname = `/tenant/admin${pathname}`;
   } else {
-    url.pathname = pathname === "/" ? "/tenant/storefront" : `/tenant/storefront${pathname}`;
+    url.pathname =
+      pathname === "/" ? "/tenant/storefront" : `/tenant/storefront${pathname}`;
   }
 
-  const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-supermart-host", classification.host);
   if (classification.subdomain) {
     requestHeaders.set("x-supermart-subdomain", classification.subdomain);
@@ -81,6 +102,6 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|api/|monitoring|media/|layers/|icons/|healthz|sw\\.js|manifest\\.webmanifest|offline|\\.well-known|robots\\.txt|sitemap\\.xml|favicon\\.ico).*)",
+    "/((?!_next/static|_next/image|api(?:/|$)|monitoring(?:/|$)|media(?:/|$)|layers(?:/|$)|icons(?:/|$)|og(?:/|$)|themes(?:/|$)|auth-handoff(?:/|$)|healthz(?:/|$)|sw\\.js$|manifest\\.webmanifest$|offline(?:/|$)|\\.well-known(?:/|$)|robots\\.txt$|sitemap\\.xml$|favicon\\.ico$).*)",
   ],
 };

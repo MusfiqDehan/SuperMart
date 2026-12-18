@@ -4,10 +4,10 @@ import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import {
-  AlwaysOnSampler,
   BasicTracerProvider,
   BatchSpanProcessor,
   ParentBasedSampler,
+  TraceIdRatioBasedSampler,
 } from "@opentelemetry/sdk-trace-base";
 
 let tracingInitialized = false;
@@ -43,6 +43,13 @@ export function initFrontendTracing(): void {
     url: resolveOtlpHttpTracesUrl(),
   });
 
+  const defaultRatio = process.env.NODE_ENV === "production" ? 0.1 : 1.0;
+  const parsedRatio = Number(process.env.OTEL_TRACES_SAMPLER_ARG);
+  const sampleRatio =
+    Number.isFinite(parsedRatio) && parsedRatio >= 0 && parsedRatio <= 1
+      ? parsedRatio
+      : defaultRatio;
+
   const provider = new BasicTracerProvider({
     resource: resourceFromAttributes({
       "service.name": process.env.OTEL_SERVICE_NAME || "supermart-frontend",
@@ -51,7 +58,9 @@ export function initFrontendTracing(): void {
       "deployment.environment":
         process.env.SENTRY_ENVIRONMENT || process.env.DEPLOY_ENV || "local",
     }),
-    sampler: new ParentBasedSampler({ root: new AlwaysOnSampler() }),
+    sampler: new ParentBasedSampler({
+      root: new TraceIdRatioBasedSampler(sampleRatio),
+    }),
     spanProcessors: [new BatchSpanProcessor(exporter)],
   });
 

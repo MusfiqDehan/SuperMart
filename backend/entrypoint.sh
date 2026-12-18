@@ -10,8 +10,10 @@ apply_direct_database_url() {
     fi
 }
 
-if [ "${SKIP_DB_BOOTSTRAP:-0}" = "1" ]; then
-    if [ "${RUN_MIGRATIONS:-0}" = "1" ]; then
+run_migrations_and_seeds() {
+    # Run inside a subshell so DIRECT_DATABASE_URL / USE_PGBOUNCER=0 never leak
+    # into the main runtime process (Gunicorn/Celery keep PgBouncer active).
+    (
         apply_direct_database_url
         echo "Running shared schema migrations..."
         python manage.py migrate_schemas --shared --noinput
@@ -27,19 +29,25 @@ if [ "${SKIP_DB_BOOTSTRAP:-0}" = "1" ]; then
         python manage.py seed_platform_roles || true
         echo "Ensuring superadmin account exists..."
         python manage.py create_superadmin || true
+    )
+}
+
+if [ "${SKIP_DB_BOOTSTRAP:-0}" = "1" ]; then
+    if [ "${RUN_MIGRATIONS:-0}" = "1" ]; then
+        run_migrations_and_seeds
     else
         echo "Skipping DB bootstrap/migrations (SKIP_DB_BOOTSTRAP=1)."
     fi
     exec "$@"
 fi
 
-apply_direct_database_url
-
-echo "Ensuring pg_trgm extension exists (trigram search indexes)..."
-# Use psycopg directly. django-tenants' DB backend imports ContentType at
-# module load, so `from django.db import connection` before django.setup()
-# raises AppRegistryNotReady and crash-loops the container.
-python - <<'PY'
+(
+    apply_direct_database_url
+    echo "Ensuring pg_trgm extension exists (trigram search indexes)..."
+    # Use psycopg directly. django-tenants' DB backend imports ContentType at
+    # module load, so `from django.db import connection` before django.setup()
+    # raises AppRegistryNotReady and crash-loops the container.
+    python - <<'PY'
 import os
 
 import psycopg
@@ -53,30 +61,12 @@ with psycopg.connect(url, autocommit=True) as conn:
     conn.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
 print("pg_trgm ready.")
 PY
+)
 
 echo "Collecting static files..."
 python manage.py collectstatic --noinput
 
-echo "Running shared schema migrations..."
-python manage.py migrate_schemas --shared --noinput
-
-echo "Running tenant schema migrations..."
-python manage.py migrate_schemas --noinput
-
-echo "Repairing public shared asset schema if needed..."
-python manage.py repair_public_asset_schema
-
-echo "Syncing feature registry..."
-python manage.py sync_features
-
-echo "Seeding public billing packages..."
-python manage.py seed_pos_catalog
-
-echo "Seeding platform roles..."
-python manage.py seed_platform_roles || true
-
-echo "Ensuring superadmin account exists..."
-python manage.py create_superadmin || true
+run_migrations_and_seeds
 
 echo "Starting server..."
 exec "$@"
