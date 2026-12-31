@@ -562,6 +562,47 @@ class AdminStorefrontResetDraftView(APIView):
         )
 
 
+class AdminStorefrontLogoView(APIView):
+    permission_classes = [
+        HasFeaturePermission.require("storefront", "edit"),
+        HasFeaturePermission.require("custom_logo", "edit"),
+    ]
+    parser_classes = [MultiPartParser]
+
+    def put(self, request):
+        return self._upload(request)
+
+    def patch(self, request):
+        return self._upload(request)
+
+    def _upload(self, request):
+        sf = get_storefront_settings()
+        uploaded = request.FILES.get("file")
+        if not uploaded:
+            return error_response(
+                message="No file provided.",
+                error_code=str(ErrorCode.VALIDATION_ERROR),
+                http_status=400,
+            )
+        rel = AssetAttachmentService.attach_image(
+            file=uploaded, parent=sf, role="logo", field_name="storefront_logo"
+        )
+        return success_response(
+            data={"storefront_logo": serialize_asset_summary(rel.asset)},
+            message="Storefront logo updated.",
+        )
+
+    def delete(self, request):
+        sf = get_storefront_settings()
+        AssetAttachmentService.remove_primary(
+            parent=sf, role="logo", field_name="storefront_logo"
+        )
+        return success_response(
+            data={"storefront_logo": None},
+            message="Storefront logo removed.",
+        )
+
+
 class AdminStorefrontFaviconView(APIView):
     permission_classes = [
         HasFeaturePermission.require("storefront", "edit"),
