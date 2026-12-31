@@ -3,7 +3,7 @@ FROM oven/bun:1-alpine
 WORKDIR /app
 
 COPY package.json bun.lock* ./
-RUN bun install
+RUN bun install --frozen-lockfile
 
 COPY . .
 
@@ -14,4 +14,4 @@ ENV HOSTNAME=0.0.0.0
 
 EXPOSE 3002
 
-CMD ["bun", "run", "dev", "--", "--hostname", "0.0.0.0"]
+CMD ["sh", "-c", "LOCK_HASH=$(sha256sum /app/package.json /app/bun.lock | sha256sum | awk '{print $1}'); if [ ! -d /app/node_modules/next ] || [ \"$(cat /app/node_modules/.lockhash 2>/dev/null)\" != \"$LOCK_HASH\" ]; then bun install --frozen-lockfile && printf '%s' \"$LOCK_HASH\" > /app/node_modules/.lockhash; fi; exec bun run dev -- --hostname 0.0.0.0"]
