@@ -4,6 +4,7 @@ from django_tenants.utils import get_public_schema_name, schema_context
 from rest_framework import serializers
 
 from apps.tenancy.models import PlatformSettings, Tenant
+from apps.tenancy.services.app_releases import normalize_app_releases
 from apps.tenancy.theme_colors import (
     DEFAULT_PRIMARY_COLOR,
     DEFAULT_SECONDARY_COLOR,
@@ -32,6 +33,7 @@ class TenantBrandingSerializer(serializers.ModelSerializer):
             "uses_platform_branding",
             "platform_primary_color",
             "platform_secondary_color",
+            "app_releases",
             "reset_colors",
         ]
         read_only_fields = [
@@ -87,6 +89,12 @@ class TenantBrandingSerializer(serializers.ModelSerializer):
     def validate_secondary_color(self, value):
         try:
             return normalize_hex_color(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_app_releases(self, value):
+        try:
+            return normalize_app_releases(value)
         except ValueError as exc:
             raise serializers.ValidationError(str(exc)) from exc
 
