@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { SuperMartLogo } from "@/components/brand/supermart-logo";
 import { PwaInstallBanner, PwaInstallButton } from "@/components/pwa/install-prompt";
+import type { TenantAppReleaseEntry } from "@/lib/seo/branding-metadata";
 import { useUiStore } from "@/stores/ui.store";
 import { cn } from "@/lib/utils/cn";
 
@@ -77,6 +78,7 @@ export function DashboardShell({
     surface: "workspace" | "platform";
     appName: string;
     enabled: boolean;
+    releases?: TenantAppReleaseEntry | null;
   };
   onLogout: () => Promise<void> | void;
   children: React.ReactNode;
@@ -243,6 +245,7 @@ export function DashboardShell({
                   surface={pwaConfig.surface}
                   appName={pwaConfig.appName}
                   enabled={pwaConfig.enabled}
+                  releases={pwaConfig.releases}
                   variant="sidebar"
                 />
               ) : null}
@@ -306,6 +309,7 @@ export function DashboardShell({
                 surface={pwaConfig.surface}
                 appName={pwaConfig.appName}
                 enabled={pwaConfig.enabled}
+                releases={pwaConfig.releases}
                 variant="header"
               />
             ) : null}
@@ -333,6 +337,7 @@ export function DashboardShell({
               surface={pwaConfig.surface}
               appName={pwaConfig.appName}
               enabled={pwaConfig.enabled}
+              releases={pwaConfig.releases}
               className="mb-4"
             />
           ) : null}
