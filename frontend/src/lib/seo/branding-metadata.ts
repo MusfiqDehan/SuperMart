@@ -25,6 +25,21 @@ const brandingLruCache = new Map<
   { expiresAt: number; value: HostBrandingInfo }
 >();
 
+export interface TenantAppReleaseEntry {
+  version?: string;
+  windows?: string;
+  macos?: string;
+  linux_deb?: string;
+  linux_appimage?: string;
+  android_apk?: string;
+  ios_url?: string;
+}
+
+export interface TenantAppReleases {
+  storefront?: TenantAppReleaseEntry;
+  workspace?: TenantAppReleaseEntry;
+}
+
 export interface HostBrandingInfo {
   scope: "platform" | "tenant";
   name: string;
@@ -35,8 +50,10 @@ export interface HostBrandingInfo {
   activeTheme: ThemeKey;
   faviconUrl: string | null;
   logoUrl: string | null;
+  storefrontLogoUrl: string | null;
   socialCoverUrl: string | null;
   pwaInstallable: boolean;
+  appReleases: TenantAppReleases;
   version: string;
 }
 
@@ -94,6 +111,67 @@ export function buildOpaqueSuperMartMarkSvg(
     <path d="M11.8 25.8L10.4 28.4H17.2L18.6 25.8H11.8Z" fill="${fg}" fill-opacity="0.45"/>
     <path d="M29.6 8.2L30.45 10.35L32.6 11.2L30.45 12.05L29.6 14.2L28.75 12.05L26.6 11.2L28.75 10.35L29.6 8.2Z" fill="${fg}"/>
   </g>
+</svg>`;
+}
+
+function escapeXml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function extractInitials(name: string): string {
+  const words = name
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const first = words[0];
+  const second = words[1];
+  if (!first) return "SM";
+  if (!second) return first.slice(0, 2).toUpperCase();
+  return `${first.charAt(0)}${second.charAt(0)}`.toUpperCase();
+}
+
+/**
+ * Distinct per-tenant monogram icon used when a tenant has not uploaded a custom logo/favicon yet.
+ * Visually differentiates Storefront (vibrant brand card) vs Workspace/POS (deep slate/secondary frame with brand accent).
+ */
+export function buildTenantMonogramSvg(
+  name: string,
+  primaryColor: string,
+  secondaryColor: string,
+  size = 512,
+  purpose: "standard" | "apple" | "maskable" = "standard",
+  surface: "storefront" | "workspace" = "storefront"
+): string {
+  const primary = normalizeBrandHex(primaryColor, DEFAULT_BRAND_PRIMARY);
+  const secondary = normalizeBrandHex(secondaryColor, DEFAULT_BRAND_SECONDARY);
+  const bg = surface === "workspace" ? secondary : primary;
+  const accent = surface === "workspace" ? primary : secondary;
+  const fg = readableForegroundForHex(bg);
+  const initials = escapeXml(extractInitials(name));
+
+  const isFullBleed = purpose !== "standard";
+  const fontSize = purpose === "maskable" ? 13 : 16;
+  const textY = surface === "workspace" ? 23.5 : 25;
+
+  const shape = isFullBleed
+    ? `<rect x="0" y="0" width="40" height="40" fill="${bg}"/>`
+    : `<rect x="2" y="2" width="36" height="36" rx="10" fill="${bg}"/>`;
+
+  const surfaceAccent =
+    surface === "workspace"
+      ? `<rect x="${isFullBleed ? 6 : 7}" y="${isFullBleed ? 29.5 : 30}" width="${isFullBleed ? 28 : 26}" height="3" rx="1.5" fill="${accent}"/>`
+      : `<path d="M20 ${isFullBleed ? 0 : 2}H${isFullBleed ? 40 : 28}${isFullBleed ? "V20L20 0Z" : "C33.52 2 38 6.48 38 12V20L20 2Z"}" fill="#FFFFFF" fill-opacity="0.14"/>`;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 40 40" fill="none">
+  ${shape}
+  ${surfaceAccent}
+  <text x="20" y="${textY}" text-anchor="middle" fill="${fg}" font-family="system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="${fontSize}" font-weight="800" letter-spacing="-0.5">${initials}</text>
 </svg>`;
 }
 
@@ -211,8 +289,10 @@ async function fetchHostBrandingUncached(
       activeTheme: "supermarket",
       faviconUrl,
       logoUrl: null,
+      storefrontLogoUrl: null,
       socialCoverUrl,
       pwaInstallable: true,
+      appReleases: {},
       version: buildVersionHash([primaryColor, secondaryColor, faviconUrl, socialCoverUrl]),
     };
     if (brandingLruCache.size >= BRANDING_CACHE_MAX_ENTRIES) {
@@ -234,8 +314,10 @@ async function fetchHostBrandingUncached(
   let activeTheme: ThemeKey = "supermarket";
   let faviconUrl: string | null = null;
   let logoUrl: string | null = null;
+  let storefrontLogoUrl: string | null = null;
   let socialCoverUrl: string | null = null;
   let pwaInstallable = false;
+  let appReleases: TenantAppReleases = {};
 
   try {
     const [resolveRes, cfgRes] = await Promise.all([
@@ -270,8 +352,12 @@ async function fetchHostBrandingUncached(
         if (isValidThemeKey(d.active_theme)) activeTheme = d.active_theme;
         faviconUrl = extractAssetUrl(d.favicon);
         logoUrl = extractAssetUrl(d.company_logo);
+        storefrontLogoUrl = extractAssetUrl(d.storefront_logo);
         socialCoverUrl = extractAssetUrl(d.social_cover);
         pwaInstallable = Boolean(d.pwa_installable);
+        if (d.app_releases && typeof d.app_releases === "object") {
+          appReleases = d.app_releases as TenantAppReleases;
+        }
       }
     }
 
@@ -292,6 +378,7 @@ async function fetchHostBrandingUncached(
         if (isValidThemeKey(d.active_theme)) activeTheme = d.active_theme;
         if (!faviconUrl) faviconUrl = extractAssetUrl(d.favicon);
         if (!logoUrl) logoUrl = extractAssetUrl(d.company_logo);
+        if (!storefrontLogoUrl) storefrontLogoUrl = extractAssetUrl(d.storefront_logo);
         if (!socialCoverUrl) socialCoverUrl = extractAssetUrl(d.social_cover);
       }
     }
@@ -309,14 +396,18 @@ async function fetchHostBrandingUncached(
     activeTheme,
     faviconUrl,
     logoUrl,
+    storefrontLogoUrl,
     socialCoverUrl,
     pwaInstallable,
+    appReleases,
     version: buildVersionHash([
       name,
       primaryColor,
+      secondaryColor,
       activeTheme,
       faviconUrl,
       logoUrl,
+      storefrontLogoUrl,
       socialCoverUrl,
       String(pwaInstallable),
     ]),
