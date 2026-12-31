@@ -316,6 +316,7 @@ export function TenantShell({ children }: { children: ReactNode }) {
         surface: "workspace",
         appName: `${branding?.name || "Store"} Workspace`,
         enabled: hasFeature("pwa_installable"),
+        releases: branding?.app_releases?.workspace,
       }}
       onLogout={handleLogout}
       headerSlot={
