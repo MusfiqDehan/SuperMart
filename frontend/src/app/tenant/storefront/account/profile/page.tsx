@@ -21,7 +21,7 @@ import { Label } from "@/components/ui/label";
 export default function CustomerProfilePage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { config, pwaInstallable } = useStorefrontContext();
+  const { config, pwaInstallable, appReleases } = useStorefrontContext();
   const { data: me, isError } = useQuery({
     queryKey: queryKeys.ecommerce.me,
     queryFn: () => storefrontApi.getCustomerMe(),
@@ -158,6 +158,7 @@ export default function CustomerProfilePage() {
               surface="storefront"
               appName={config.storeName}
               enabled={pwaInstallable}
+              releases={appReleases?.storefront}
               variant="inline"
             />
             {pushSupported ? (
