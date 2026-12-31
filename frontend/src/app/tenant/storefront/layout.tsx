@@ -9,6 +9,7 @@ import {
   buildRequestOrigin,
   fetchHostBranding,
   resolveRequestHost,
+  type TenantAppReleases,
 } from "@/lib/seo/branding-metadata";
 import {
   StorefrontUnavailableView,
@@ -27,6 +28,9 @@ interface ResolvedTenant {
   storefront_enabled?: boolean;
   pwa_installable?: boolean;
   active_theme?: string;
+  storefront_logo?: { url?: string } | null;
+  company_logo?: { url?: string } | null;
+  app_releases?: TenantAppReleases;
 }
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -52,13 +56,19 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     icons: {
       icon: [
-        { url: `/api/favicon?format=svg&v=${v}`, type: "image/svg+xml" },
-        { url: `/api/favicon?format=png&size=32&v=${v}`, sizes: "32x32", type: "image/png" },
+        { url: `/api/favicon?format=svg&surface=storefront&v=${v}`, type: "image/svg+xml" },
+        {
+          url: `/api/favicon?format=png&size=32&surface=storefront&v=${v}`,
+          sizes: "32x32",
+          type: "image/png",
+        },
       ],
-      shortcut: [{ url: `/api/favicon?format=png&size=32&v=${v}`, type: "image/png" }],
+      shortcut: [
+        { url: `/api/favicon?format=png&size=32&surface=storefront&v=${v}`, type: "image/png" },
+      ],
       apple: [
         {
-          url: `/api/favicon?format=png&size=180&purpose=apple&v=${v}`,
+          url: `/api/favicon?format=png&size=180&purpose=apple&surface=storefront&v=${v}`,
           sizes: "180x180",
           type: "image/png",
         },
@@ -137,8 +147,10 @@ export default async function TenantStorefrontLayout({
   const resolvedSecondary = (resolved as { secondary_color?: string }).secondary_color;
   if (resolvedPrimary) config.primaryColor = resolvedPrimary;
   if (resolvedSecondary) config.secondaryColor = resolvedSecondary;
-  const resolvedLogo = (resolved as { company_logo?: { url?: string } | null }).company_logo?.url;
-  if (resolvedLogo && !config.logoUrl) config.logoUrl = resolvedLogo;
+  const resolvedStorefrontLogo = resolved.storefront_logo?.url;
+  const resolvedCompanyLogo = resolved.company_logo?.url;
+  const preferredLogo = resolvedStorefrontLogo || resolvedCompanyLogo;
+  if (preferredLogo) config.logoUrl = preferredLogo;
 
   const ssrBrandCss = buildBrandCssText(config.primaryColor, config.secondaryColor, ":root");
 
@@ -162,6 +174,7 @@ export default async function TenantStorefrontLayout({
         initialConfig={config}
         categories={categories}
         pwaInstallable={Boolean(resolved.pwa_installable)}
+        appReleases={resolved.app_releases}
       >
         {children}
       </StorefrontShell>
