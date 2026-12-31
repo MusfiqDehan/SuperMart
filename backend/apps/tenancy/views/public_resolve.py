@@ -149,6 +149,7 @@ class PublicTenantResolveView(PublicAPIView):
 
         storefront_enabled = False
         active_theme = "supermarket"
+        storefront_logo = None
         favicon = None
         social_cover = None
         try:
@@ -158,6 +159,8 @@ class PublicTenantResolveView(PublicAPIView):
             if sf is not None:
                 storefront_enabled = bool(sf.enabled)
                 active_theme = getattr(sf, "active_theme", "supermarket") or "supermarket"
+                if hasattr(sf, "get_logo_asset"):
+                    storefront_logo = serialize_asset_summary(sf.get_logo_asset())
                 if hasattr(sf, "get_favicon_asset"):
                     favicon = serialize_asset_summary(sf.get_favicon_asset())
                 if hasattr(sf, "get_social_cover_asset"):
@@ -223,8 +226,14 @@ class PublicTenantResolveView(PublicAPIView):
                 "platform_primary_color": platform_branding["primary_color"],
                 "platform_secondary_color": platform_branding["secondary_color"],
                 "company_logo": company_logo,
+                "storefront_logo": storefront_logo,
                 "favicon": favicon,
                 "social_cover": social_cover,
+                "app_releases": (
+                    tenant.app_releases
+                    if pwa_installable and isinstance(tenant.app_releases, dict)
+                    else {}
+                ),
                 "google_staff_oauth_enabled": google_staff_oauth_enabled,
                 "google_storefront_oauth_enabled": google_storefront_oauth_enabled,
                 "meta_staff_oauth_enabled": meta_staff_oauth_enabled,
