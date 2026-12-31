@@ -13,6 +13,7 @@ from apps.access.permissions import (
 from apps.access.services.permissions import user_can
 from apps.tenancy.openapi import TENANT_TENANCY_TAG
 from apps.tenancy.serializers.branding import TenantBrandingSerializer
+from apps.tenancy.services.features import tenant_has_feature
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from shared.responses import error_response, success_response
 from shared.responses.error_codes import ErrorCode
@@ -108,6 +109,14 @@ class TenantBrandingView(APIView):
         ):
             return error_response(
                 message="Custom brand theme color is not enabled for your plan or role.",
+                error_code=str(ErrorCode.PERMISSION_DENIED),
+                http_status=status.HTTP_403_FORBIDDEN,
+            )
+        if "app_releases" in payload and not tenant_has_feature(
+            tenant, "pwa_installable"
+        ):
+            return error_response(
+                message="Standalone app releases require the Installable Cross-Platform PWA feature.",
                 error_code=str(ErrorCode.PERMISSION_DENIED),
                 http_status=status.HTTP_403_FORBIDDEN,
             )
