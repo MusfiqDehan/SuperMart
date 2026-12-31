@@ -190,6 +190,24 @@ export const storefrontApi = {
       realm: "tenant",
     });
   },
+  uploadStorefrontLogo: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return apiRequest<{ storefront_logo: { id: string; url: string } | null }>(
+      API.ecommerce.adminStorefrontLogo,
+      {
+        method: "PUT",
+        body: fd,
+        isFormData: true,
+        realm: "tenant",
+      }
+    );
+  },
+  deleteStorefrontLogo: () =>
+    apiRequest<{ storefront_logo: null }>(API.ecommerce.adminStorefrontLogo, {
+      method: "DELETE",
+      realm: "tenant",
+    }),
   uploadStorefrontFavicon: (file: File) => {
     const fd = new FormData();
     fd.append("file", file);
