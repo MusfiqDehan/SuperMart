@@ -77,6 +77,14 @@ class Tenant(UUIDPrimaryKeyMixin, TenantMixin):
         help_text="When True, tenant dynamically inherits PlatformSettings primary/secondary colors.",
     )
     features = models.JSONField(default=dict, blank=True)
+    app_releases = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Published native desktop/mobile installer URLs per surface "
+            "(storefront, workspace) and OS."
+        ),
+    )
     owner_email = models.EmailField(null=True, blank=True)
     metadata = models.JSONField(default=dict, blank=True)
 
