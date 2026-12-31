@@ -202,6 +202,7 @@ export const API = {
     adminStorefront: "ecommerce/admin/storefront",
     adminStorefrontPublish: "ecommerce/admin/storefront/publish",
     adminStorefrontResetDraft: "ecommerce/admin/storefront/reset-draft",
+    adminStorefrontLogo: "ecommerce/admin/storefront/logo",
     adminStorefrontFavicon: "ecommerce/admin/storefront/favicon",
     adminStorefrontSocialCover: "ecommerce/admin/storefront/social-cover",
     adminStorefrontMedia: "ecommerce/admin/storefront/media",

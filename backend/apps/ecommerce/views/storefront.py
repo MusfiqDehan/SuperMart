@@ -103,6 +103,10 @@ class StorefrontConfigView(APIView):
         except Exception:
             company_logo = None
         try:
+            storefront_logo = serialize_asset_summary(settings_row.get_logo_asset())
+        except Exception:
+            storefront_logo = None
+        try:
             favicon = serialize_asset_summary(settings_row.get_favicon_asset())
         except Exception:
             favicon = None
@@ -206,6 +210,7 @@ class StorefrontConfigView(APIView):
                 "active_theme": settings_row.active_theme,
                 "theme_config": theme_config,
                 "company_logo": company_logo,
+                "storefront_logo": storefront_logo,
                 "favicon": favicon,
                 "social_cover": social_cover,
                 "navigation": {

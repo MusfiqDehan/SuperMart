@@ -28,12 +28,16 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     icons: {
       icon: [
-        { url: `/api/favicon?format=svg&v=${v}`, type: "image/svg+xml" },
-        { url: `/api/favicon?format=png&size=32&v=${v}`, sizes: "32x32", type: "image/png" },
+        { url: `/api/favicon?format=svg&surface=workspace&v=${v}`, type: "image/svg+xml" },
+        {
+          url: `/api/favicon?format=png&size=32&surface=workspace&v=${v}`,
+          sizes: "32x32",
+          type: "image/png",
+        },
       ],
       apple: [
         {
-          url: `/api/favicon?format=png&size=180&purpose=apple&v=${v}`,
+          url: `/api/favicon?format=png&size=180&purpose=apple&surface=workspace&v=${v}`,
           sizes: "180x180",
           type: "image/png",
         },

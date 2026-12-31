@@ -68,6 +68,7 @@ class ReviewWriteSerializer(serializers.Serializer):
 
 
 class StorefrontSettingsSerializer(serializers.ModelSerializer):
+    storefront_logo = serializers.SerializerMethodField()
     favicon = serializers.SerializerMethodField()
     social_cover = serializers.SerializerMethodField()
 
@@ -78,6 +79,7 @@ class StorefrontSettingsSerializer(serializers.ModelSerializer):
             "active_theme",
             "draft_config",
             "published_config",
+            "storefront_logo",
             "favicon",
             "social_cover",
             "guest_checkout_enabled",
@@ -96,6 +98,11 @@ class StorefrontSettingsSerializer(serializers.ModelSerializer):
             "featured_category_ids",
             "featured_product_ids",
         ]
+
+    def get_storefront_logo(self, obj):
+        from shared.services.asset_attachment import serialize_asset_summary
+
+        return serialize_asset_summary(obj.get_logo_asset())
 
     def get_favicon(self, obj):
         from shared.services.asset_attachment import serialize_asset_summary

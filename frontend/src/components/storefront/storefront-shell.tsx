@@ -13,6 +13,7 @@ import { CartDrawer } from "@/themes/shared/commerce-primitives";
 import { BrandThemeSync } from "@/components/brand/brand-theme-sync";
 import { PwaInstallBanner } from "@/components/pwa/install-prompt";
 import { MetaSocialDock } from "@/components/storefront/meta-social-dock";
+import type { TenantAppReleases } from "@/lib/seo/branding-metadata";
 import { storefrontApi } from "@/lib/api/modules/storefront.api";
 import { useStorefrontCartStore } from "@/stores/storefront-cart.store";
 
@@ -20,12 +21,14 @@ interface StorefrontContextValue {
   config: StorefrontConfig;
   categories: StorefrontCategory[];
   pwaInstallable: boolean;
+  appReleases?: TenantAppReleases;
 }
 
 const StorefrontContext = createContext<StorefrontContextValue>({
   config: normalizeStorefrontConfig(null),
   categories: [],
   pwaInstallable: false,
+  appReleases: undefined,
 });
 
 export function useStorefrontContext() {
@@ -36,11 +39,13 @@ export function StorefrontShell({
   initialConfig,
   categories,
   pwaInstallable = false,
+  appReleases,
   children,
 }: {
   initialConfig: StorefrontConfig;
   categories: StorefrontCategory[];
   pwaInstallable?: boolean;
+  appReleases?: TenantAppReleases;
   children: ReactNode;
 }) {
   const [config, setConfig] = useState<StorefrontConfig>(initialConfig);
@@ -111,8 +116,8 @@ export function StorefrontShell({
   }, [replaceFromServer]);
 
   const contextValue = useMemo(
-    () => ({ config, categories, pwaInstallable }),
-    [config, categories, pwaInstallable]
+    () => ({ config, categories, pwaInstallable, appReleases }),
+    [appReleases, categories, config, pwaInstallable]
   );
 
   const theme = useMemo(() => getThemeDefinition(config.activeTheme), [config.activeTheme]);
@@ -139,6 +144,7 @@ export function StorefrontShell({
           surface="storefront"
           appName={config.storeName}
           enabled={pwaInstallable}
+          releases={appReleases?.storefront}
           className="mx-auto mt-3 w-[calc(100%-2rem)] max-w-7xl"
         />
         <main className="flex-1">{children}</main>

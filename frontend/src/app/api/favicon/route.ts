@@ -3,6 +3,7 @@ import sharp from "sharp";
 import {
   buildOpaqueSuperMartMarkSvg,
   buildSuperMartMarkSvg,
+  buildTenantMonogramSvg,
   fetchHostBranding,
   fetchInternalAssetBuffer,
   resolveRequestHost,
@@ -13,7 +14,7 @@ import { normalizeBrandHex } from "@/lib/theme/brand-palette";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED_SIZES = new Set([16, 32, 48, 64, 128, 180, 192, 512]);
+const ALLOWED_SIZES = new Set([16, 32, 48, 64, 128, 144, 180, 192, 384, 512]);
 
 function hasAdminPreviewSession(request: NextRequest): boolean {
   return Boolean(
@@ -32,6 +33,7 @@ export async function GET(request: NextRequest) {
       : purposeParam === "maskable"
       ? "maskable"
       : "standard";
+  const surfaceParam = url.searchParams.get("surface");
   const requestedSize = Number(url.searchParams.get("size") || (format === "png" ? 192 : 64));
   const size = ALLOWED_SIZES.has(requestedSize) ? requestedSize : format === "png" ? 192 : 64;
   const allowPreview = hasAdminPreviewSession(request);
@@ -56,11 +58,24 @@ export async function GET(request: NextRequest) {
     ? "no-store"
     : "public, max-age=3600, stale-while-revalidate=86400";
 
-  // Priority chain:
-  // Platform: uploaded platform_favicon -> live-tinted SuperMartMark
-  // Tenant:   uploaded storefront_favicon -> uploaded company_logo -> live-tinted SuperMartMark
-  const customAssetUrl =
-    !colorOverride && (branding.faviconUrl || (branding.scope === "tenant" ? branding.logoUrl : null));
+  const effectiveSurface: "platform" | "storefront" | "workspace" =
+    branding.scope === "platform" || surfaceParam === "platform" || surfaceParam === "marketing"
+      ? "platform"
+      : surfaceParam === "workspace"
+      ? "workspace"
+      : "storefront";
+
+  // Surface-aware icon priority chain:
+  // Platform:   uploaded platform_favicon -> live-tinted SuperMartMark
+  // Workspace:  uploaded company_logo -> distinct Tenant Workspace Monogram
+  // Storefront: uploaded storefront_favicon -> uploaded storefront_logo -> company_logo -> distinct Tenant Storefront Monogram
+  const customAssetUrl = colorOverride
+    ? null
+    : effectiveSurface === "platform"
+    ? branding.faviconUrl
+    : effectiveSurface === "workspace"
+    ? branding.logoUrl
+    : branding.faviconUrl || branding.storefrontLogoUrl || branding.logoUrl;
 
   if (customAssetUrl) {
     const rawBuf = await fetchInternalAssetBuffer(customAssetUrl, rawHost);
@@ -110,9 +125,18 @@ export async function GET(request: NextRequest) {
   }
 
   const svg =
-    purpose === "standard"
-      ? buildSuperMartMarkSvg(primaryColor, size)
-      : buildOpaqueSuperMartMarkSvg(primaryColor, size, purpose);
+    effectiveSurface === "platform"
+      ? purpose === "standard"
+        ? buildSuperMartMarkSvg(primaryColor, size)
+        : buildOpaqueSuperMartMarkSvg(primaryColor, size, purpose)
+      : buildTenantMonogramSvg(
+          branding.name,
+          primaryColor,
+          branding.secondaryColor,
+          size,
+          purpose,
+          effectiveSurface
+        );
 
   if (format === "png") {
     const pngBuf = await sharp(Buffer.from(svg))

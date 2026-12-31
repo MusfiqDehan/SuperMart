@@ -3,6 +3,7 @@
 import { apiList, apiRequest } from "@/lib/api/client";
 import { API } from "@/lib/api/endpoints";
 import type { TenantAccessState } from "@/lib/permissions/rbac";
+import type { TenantAppReleases } from "@/lib/seo/branding-metadata";
 
 export interface TenantDomainRecord {
   id: string;
@@ -33,6 +34,7 @@ export interface TenantBrandingRecord {
   uses_platform_branding: boolean;
   platform_primary_color: string;
   platform_secondary_color: string;
+  app_releases?: TenantAppReleases;
 }
 
 export interface SubdomainCheckResult {
@@ -153,6 +155,7 @@ export const tenantsApi = {
     primary_color?: string;
     secondary_color?: string;
     reset_colors?: boolean;
+    app_releases?: TenantAppReleases;
   }) =>
     apiRequest<TenantBrandingRecord>(API.tenancy.branding, {
       method: "PATCH",

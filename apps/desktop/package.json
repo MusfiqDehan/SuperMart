@@ -1,0 +1,13 @@
+{
+  "name": "supermart-desktop-wrapper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "White-label Tauri v2 desktop wrapper template for SuperMart tenants (Windows, macOS, Linux).",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

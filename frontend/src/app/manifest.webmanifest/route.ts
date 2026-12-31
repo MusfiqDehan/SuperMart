@@ -7,13 +7,15 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type ManifestSurface = "storefront" | "workspace" | "platform";
+type ManifestSurface = "marketing" | "platform" | "storefront" | "workspace";
 
 function resolveSurface(
   rawSurface: string | null,
   scope: "platform" | "tenant"
 ): ManifestSurface {
-  if (scope === "platform") return "platform";
+  if (scope === "platform") {
+    return rawSurface === "platform" ? "platform" : "marketing";
+  }
   if (rawSurface === "workspace") return "workspace";
   return "storefront";
 }
@@ -32,7 +34,7 @@ export async function GET(request: NextRequest) {
   const branding = await fetchHostBranding(rawHost);
 
   // Enforce the backend pwa_installable feature flag on tenant domains.
-  // Platform Admin on the apex domain is always installable.
+  // Apex (SuperMart marketing & Platform Admin) is always installable.
   if (branding.scope === "tenant" && !branding.pwaInstallable) {
     return NextResponse.json(
       { detail: "Installable PWA is not enabled for this store." },
@@ -50,22 +52,29 @@ export async function GET(request: NextRequest) {
     branding.scope
   );
   const v = encodeURIComponent(branding.version);
+  const iconSurface =
+    surface === "marketing" || surface === "platform" ? "platform" : surface;
 
-  const iconAny192 = `/api/favicon?format=png&size=192&purpose=standard&v=${v}`;
-  const iconAny512 = `/api/favicon?format=png&size=512&purpose=standard&v=${v}`;
-  const iconMask192 = `/api/favicon?format=png&size=192&purpose=maskable&v=${v}`;
-  const iconMask512 = `/api/favicon?format=png&size=512&purpose=maskable&v=${v}`;
+  const iconAny144 = `/api/favicon?format=png&size=144&purpose=standard&surface=${iconSurface}&v=${v}`;
+  const iconAny192 = `/api/favicon?format=png&size=192&purpose=standard&surface=${iconSurface}&v=${v}`;
+  const iconAny384 = `/api/favicon?format=png&size=384&purpose=standard&surface=${iconSurface}&v=${v}`;
+  const iconAny512 = `/api/favicon?format=png&size=512&purpose=standard&surface=${iconSurface}&v=${v}`;
+  const iconMask192 = `/api/favicon?format=png&size=192&purpose=maskable&surface=${iconSurface}&v=${v}`;
+  const iconMask512 = `/api/favicon?format=png&size=512&purpose=maskable&surface=${iconSurface}&v=${v}`;
 
   const icons = [
+    { src: iconAny144, sizes: "144x144", type: "image/png", purpose: "any" },
     { src: iconAny192, sizes: "192x192", type: "image/png", purpose: "any" },
+    { src: iconAny384, sizes: "384x384", type: "image/png", purpose: "any" },
     { src: iconAny512, sizes: "512x512", type: "image/png", purpose: "any" },
     { src: iconMask192, sizes: "192x192", type: "image/png", purpose: "maskable" },
     { src: iconMask512, sizes: "512x512", type: "image/png", purpose: "maskable" },
   ];
 
+  const screenshotSurface = surface === "marketing" ? "platform" : surface;
   const screenshots = [
     {
-      src: `/api/pwa/screenshot?surface=${surface}&form_factor=wide&v=${v}`,
+      src: `/api/pwa/screenshot?surface=${screenshotSurface}&form_factor=wide&v=${v}`,
       sizes: "1280x720",
       type: "image/png",
       form_factor: "wide",
@@ -74,10 +83,12 @@ export async function GET(request: NextRequest) {
           ? `${branding.name} Desktop Workspace & POS`
           : surface === "platform"
           ? "SuperMart Platform Operations Console"
+          : surface === "marketing"
+          ? "SuperMart Multi-Tenant Retail Cloud"
           : `${branding.name} Desktop Storefront`,
     },
     {
-      src: `/api/pwa/screenshot?surface=${surface}&form_factor=narrow&v=${v}`,
+      src: `/api/pwa/screenshot?surface=${screenshotSurface}&form_factor=narrow&v=${v}`,
       sizes: "540x960",
       type: "image/png",
       form_factor: "narrow",
@@ -86,6 +97,8 @@ export async function GET(request: NextRequest) {
           ? `${branding.name} Mobile Workspace & POS`
           : surface === "platform"
           ? "SuperMart Platform Mobile Console"
+          : surface === "marketing"
+          ? "SuperMart Mobile Experience"
           : `${branding.name} Mobile Storefront`,
     },
   ];
@@ -117,6 +130,30 @@ export async function GET(request: NextRequest) {
               name: "Billing",
               short_name: "Billing",
               url: "/platform/billing",
+              icons: [{ src: iconAny192, sizes: "192x192", type: "image/png" }],
+            },
+          ],
+        }
+      : surface === "marketing"
+      ? {
+          id: "/?app=supermart",
+          name: "SuperMart",
+          short_name: "SuperMart",
+          description: branding.tagline,
+          start_url: "/?source=pwa",
+          scope: "/",
+          categories: ["business", "shopping", "productivity"],
+          shortcuts: [
+            {
+              name: "Sign In",
+              short_name: "Login",
+              url: "/login",
+              icons: [{ src: iconAny192, sizes: "192x192", type: "image/png" }],
+            },
+            {
+              name: "Pricing",
+              short_name: "Pricing",
+              url: "/pricing",
               icons: [{ src: iconAny192, sizes: "192x192", type: "image/png" }],
             },
           ],
@@ -190,7 +227,7 @@ export async function GET(request: NextRequest) {
   const manifest = {
     ...surfaceConfig,
     display: "standalone",
-    display_override: ["window-controls-overlay", "standalone", "minimal-ui"],
+    display_override: ["standalone", "minimal-ui"],
     orientation: "any",
     dir: "ltr",
     lang: "en",

@@ -52,6 +52,13 @@ class StorefrontSettings(BaseModel):
     class Meta:
         verbose_name = "Storefront settings"
 
+    def get_logo_asset(self):
+        from shared.services.asset_attachment import AssetAttachmentService
+
+        return AssetAttachmentService.get_primary_asset(
+            parent=self, role="logo", field_name="storefront_logo"
+        )
+
     def get_favicon_asset(self):
         from shared.services.asset_attachment import AssetAttachmentService
 

@@ -30,7 +30,6 @@ export const metadata: Metadata = {
   },
   description:
     "Run modern supermarkets, multi-branch inventory, POS, and customizable online storefronts on one unified multi-tenant SaaS platform.",
-  manifest: "/manifest.webmanifest",
   icons: {
     icon: [
       { url: "/api/favicon?format=svg", type: "image/svg+xml" },

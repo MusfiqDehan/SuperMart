@@ -1,0 +1,17 @@
+{
+  "appId": "com.supermart.app.storefront",
+  "appName": "SuperMart",
+  "webDir": "www",
+  "server": {
+    "url": "https://supermart.musfiqdehan.com/?source=mobile",
+    "cleartext": false,
+    "allowNavigation": ["supermart.musfiqdehan.com"]
+  },
+  "android": {
+    "backgroundColor": "#f8f7fc"
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#f8f7fc"
+  }
+}

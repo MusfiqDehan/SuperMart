@@ -16,6 +16,7 @@ from apps.ecommerce.views.builder import (
     AdminShippingMethodDetailView,
     AdminShippingMethodListCreateView,
     AdminStorefrontFaviconView,
+    AdminStorefrontLogoView,
     AdminStorefrontSocialCoverView,
     AdminStorefrontMediaUploadView,
     AdminStorefrontNavigationView,
@@ -158,6 +159,11 @@ urlpatterns = [
         "admin/storefront/reset-draft/",
         AdminStorefrontResetDraftView.as_view(),
         name="admin-storefront-reset-draft",
+    ),
+    path(
+        "admin/storefront/logo/",
+        AdminStorefrontLogoView.as_view(),
+        name="admin-storefront-logo",
     ),
     path(
         "admin/storefront/favicon/",

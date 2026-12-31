@@ -1,0 +1,19 @@
+{
+  "name": "supermart-mobile-wrapper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "White-label Capacitor 7 mobile wrapper template for SuperMart tenants (Android & iOS).",
+  "scripts": {
+    "cap:sync": "cap sync",
+    "assets:generate": "capacitor-assets generate"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.2.0",
+    "@capacitor/core": "^7.2.0",
+    "@capacitor/ios": "^7.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.2.0"
+  }
+}
