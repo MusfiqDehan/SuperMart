@@ -53,8 +53,10 @@ export function registerServiceWorker() {
   if (process.env.NODE_ENV === "test") return;
 
   // In local development, unregister any previously installed SW so Turbopack/HMR chunks
-  // are never intercepted or stale-cached across reloads.
-  if (process.env.NODE_ENV !== "production") {
+  // are never intercepted or stale-cached across reloads — unless explicitly opted in
+  // via NEXT_PUBLIC_ENABLE_DEV_SW=1 for local standalone PWA install testing.
+  const devSwEnabled = process.env.NEXT_PUBLIC_ENABLE_DEV_SW === "1";
+  if (process.env.NODE_ENV !== "production" && !devSwEnabled) {
     navigator.serviceWorker
       .getRegistrations()
       .then((regs) => Promise.all(regs.map((r) => r.unregister())))
