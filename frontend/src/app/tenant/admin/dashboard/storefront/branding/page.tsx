@@ -17,6 +17,7 @@ import {
 import { normalizeStorefrontConfig } from "@/themes/schema";
 import { SuperMartLogo } from "@/components/brand/supermart-logo";
 import { SocialBrandingPreviewCard } from "@/components/brand/social-branding-preview-card";
+import { StandaloneAppsReleaseCard } from "@/components/pwa/app-releases-manager";
 import { syncDocumentFavicon } from "@/components/brand/brand-theme-sync";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { TenantPermissionGate } from "@/components/dashboard/permission-gate";
@@ -110,8 +111,8 @@ export default function StorefrontBrandingPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      await tenantsApi.uploadBrandingLogo(file);
-      toast.success("Store logo updated.");
+      await storefrontApi.uploadStorefrontLogo(file);
+      toast.success("Storefront logo updated (separate from Workspace company logo).");
       queryClient.invalidateQueries({ queryKey: queryKeys.ecommerce.adminStorefront });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Logo upload failed.");
@@ -155,7 +156,15 @@ export default function StorefrontBrandingPage() {
                 <SuperMartLogo
                   name={storeName || "Your Store"}
                   subtitle={tagline || "Storefront Header Preview"}
-                  logoUrl={tenantBranding?.company_logo?.url ?? null}
+                  logoUrl={
+                    (data?.storefront_logo &&
+                    typeof data.storefront_logo === "object" &&
+                    "url" in data.storefront_logo
+                      ? String((data.storefront_logo as { url?: unknown }).url ?? "")
+                      : null) ||
+                    tenantBranding?.company_logo?.url ||
+                    null
+                  }
                   size="md"
                 />
               </div>
@@ -212,7 +221,7 @@ export default function StorefrontBrandingPage() {
                   }`}
                 >
                   {canEditLogo ? <Upload className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                  {canEditLogo ? "Upload Logo" : "Logo Locked"}
+                  {canEditLogo ? "Upload Storefront Logo" : "Logo Locked"}
                   <input
                     type="file"
                     accept="image/*"
@@ -265,6 +274,23 @@ export default function StorefrontBrandingPage() {
             </CardContent>
           </Card>
         </form>
+
+        <StandaloneAppsReleaseCard
+          storeName={storeName || tenantBranding?.name || "Your Store"}
+          domain={
+            typeof window !== "undefined"
+              ? window.location.host
+              : `${tenantBranding?.slug || "store"}.supermart.musfiqdehan.com`
+          }
+          pwaInstallable={hasFeature("pwa_installable")}
+          initialReleases={tenantBranding?.app_releases}
+          iconBustKey={String(
+            (data?.storefront_logo as { id?: string } | null | undefined)?.id ||
+              (data?.favicon as { id?: string } | null | undefined)?.id ||
+              tenantBranding?.company_logo?.id ||
+              primaryColor
+          )}
+        />
 
         <SocialBrandingPreviewCard
           scope="tenant"
