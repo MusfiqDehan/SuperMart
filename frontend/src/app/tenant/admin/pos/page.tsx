@@ -164,6 +164,7 @@ export default function WebPosTerminalPage() {
             surface="workspace"
             appName={`${branding?.name || "Store"} Workspace`}
             enabled={hasFeature("pwa_installable")}
+            releases={branding?.app_releases?.workspace}
             variant="header"
           />
           <Badge variant="success">
