@@ -1,0 +1,125 @@
+name: Build Tenant Standalone Apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      tenant_domain:
+        description: "Tenant domain (e.g. demo.supermart.musfiqdehan.com)"
+        required: true
+        type: string
+      tenant_slug:
+        description: "Tenant slug for release artifact naming (e.g. demo-market)"
+        required: true
+        type: string
+      surface:
+        description: "Target app surface"
+        required: true
+        default: "workspace"
+        type: choice
+        options:
+          - workspace
+          - storefront
+      app_version:
+        description: "Semantic version (e.g. 1.0.0)"
+        required: true
+        default: "1.0.0"
+        type: string
+
+jobs:
+  build-desktop:
+    name: Desktop (${{ matrix.os_label }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            os_label: linux
+          - runner: windows-latest
+            os_label: windows
+          - runner: macos-latest
+            os_label: macos
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux Tauri system libraries
+        if: matrix.runner == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Brand Tauri app for tenant
+        run: |
+          node scripts/brand-tenant-app.mjs \
+            --domain "${{ inputs.tenant_domain }}" \
+            --surface "${{ inputs.surface }}" \
+            --version "${{ inputs.app_version }}"
+
+      - name: Install Tauri CLI and generate OS icons
+        working-directory: apps/desktop
+        run: |
+          npm install
+          npx tauri icon icon.png
+
+      - name: Build native desktop installers
+        working-directory: apps/desktop
+        run: npm run build
+
+      - name: Upload desktop installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tenant_slug }}-${{ inputs.surface }}-${{ matrix.os_label }}-${{ inputs.app_version }}
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+            apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: warn
+
+  build-android:
+    name: Mobile (Android APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Brand Capacitor app for tenant
+        run: |
+          node scripts/brand-tenant-app.mjs \
+            --domain "${{ inputs.tenant_domain }}" \
+            --surface "${{ inputs.surface }}" \
+            --version "${{ inputs.app_version }}"
+
+      - name: Prepare Android project & icons
+        working-directory: apps/mobile
+        run: |
+          npm install
+          npx cap add android
+          npx capacitor-assets generate --android
+          npx cap sync android
+
+      - name: Build Android APK
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleRelease
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tenant_slug }}-${{ inputs.surface }}-android-${{ inputs.app_version }}
+          path: apps/mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn
