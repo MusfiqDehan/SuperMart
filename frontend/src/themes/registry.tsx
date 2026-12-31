@@ -47,12 +47,13 @@ export interface ThemeDefinition {
 }
 
 function StorefrontInstallButton({ storeName }: { storeName: string }) {
-  const { pwaInstallable } = useStorefrontContext();
+  const { pwaInstallable, appReleases } = useStorefrontContext();
   return (
     <PwaInstallButton
       surface="storefront"
       appName={storeName}
       enabled={pwaInstallable}
+      releases={appReleases?.storefront}
       variant="header"
     />
   );
